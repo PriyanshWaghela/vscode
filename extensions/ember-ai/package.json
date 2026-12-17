@@ -23,7 +23,7 @@
   },
   "contributes": {
     "viewsContainers": {
-      "activitybar": [
+      "secondarySidebar": [
         {
           "id": "ember-ai",
           "title": "Ember AI",
@@ -57,6 +57,11 @@
           "type": "webview",
           "id": "ember-ai.securityView",
           "name": "Security"
+        },
+        {
+          "type": "webview",
+          "id": "ember-ai.settingsView",
+          "name": "AI Settings"
         }
       ]
     },
@@ -74,6 +79,16 @@
       {
         "command": "ember-ai.openChat",
         "title": "Open Chat",
+        "category": "Ember AI"
+      },
+      {
+        "command": "ember-ai.openAgents",
+        "title": "Open Agents Panel",
+        "category": "Ember AI"
+      },
+      {
+        "command": "ember-ai.openSettings",
+        "title": "Open AI Settings",
         "category": "Ember AI"
       },
       {

@@ -14,6 +14,7 @@ import { AutocompleteState } from './types';
 import { EmberAgentsViewProvider } from './views/agentsView';
 import { EmberArtifactsViewProvider } from './views/artifactsView';
 import { EmberSecurityViewProvider } from './views/securityView';
+import { EmberSettingsViewProvider } from './views/settingsView';
 import { EmberSkillsViewProvider } from './views/skillsView';
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
@@ -53,6 +54,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	const skillsProvider = new EmberSkillsViewProvider(agentManager);
 	const artifactsProvider = new EmberArtifactsViewProvider(agentManager);
 	const securityProvider = new EmberSecurityViewProvider(agentManager);
+	const settingsProvider = new EmberSettingsViewProvider(groqGateway, quotaPool, agentManager, updateStatusBar);
 
 	const refreshAllViews = async () => {
 		await Promise.all([
@@ -62,6 +64,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 			skillsProvider.refresh(),
 			artifactsProvider.refresh(),
 			securityProvider.refresh(),
+			settingsProvider.refresh(),
 		]);
 	};
 
@@ -70,6 +73,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 			void agentsProvider.refresh();
 			void artifactsProvider.refresh();
 			void skillsProvider.refresh();
+			void settingsProvider.refresh();
 			void updateStatusBar();
 		})
 	);
@@ -101,6 +105,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		vscode.window.registerWebviewViewProvider('ember-ai.skillsView', skillsProvider),
 		vscode.window.registerWebviewViewProvider('ember-ai.artifactsView', artifactsProvider),
 		vscode.window.registerWebviewViewProvider('ember-ai.securityView', securityProvider),
+		vscode.window.registerWebviewViewProvider('ember-ai.settingsView', settingsProvider, {
+			webviewOptions: { retainContextWhenHidden: true },
+		}),
 		vscode.commands.registerCommand('ember-ai.setKey', async () => {
 			const provider = groqGateway.getActiveProvider();
 			const key = await vscode.window.showInputBox({
@@ -136,6 +143,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		}),
 		vscode.commands.registerCommand('ember-ai.openChat', async () => {
 			await vscode.commands.executeCommand('workbench.view.extension.ember-ai');
+			await vscode.commands.executeCommand('ember-ai.chatView.focus');
+		}),
+		vscode.commands.registerCommand('ember-ai.openAgents', async () => {
+			await vscode.commands.executeCommand('workbench.view.extension.ember-ai');
+			await vscode.commands.executeCommand('ember-ai.agentsView.focus');
+		}),
+		vscode.commands.registerCommand('ember-ai.openSettings', async () => {
+			await vscode.commands.executeCommand('workbench.view.extension.ember-ai');
+			await vscode.commands.executeCommand('ember-ai.settingsView.focus');
 		}),
 		vscode.commands.registerCommand('ember-ai.completeAtCursor', async () => {
 			await vscode.commands.executeCommand('editor.action.inlineSuggest.trigger');
@@ -261,6 +277,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 			void chatProvider.refresh();
 		})
 	);
+
+	// Open the right-side Ember AI Secondary Side Bar on initial launch (Antigravity-style layout)
+	if (!context.globalState.get<boolean>('ember-ai.rightPanelInitialized')) {
+		void context.globalState.update('ember-ai.rightPanelInitialized', true);
+		void vscode.commands.executeCommand('workbench.view.extension.ember-ai');
+	}
 }
 
 export function deactivate(): void {

@@ -4,7 +4,7 @@
 **Ember IDE** is a branded fork of **Code - OSS** (`microsoft/vscode`, MIT) with a built-in **Ember AI** extension (`extensions/ember-ai`) providing Groq BYOK chat, quota-aware model routing, and inline code autocomplete.
 
 ## Installer Artifact
-- **Windows x64 User Setup Installer**: `.build/win32-x64/user-setup/EmberIDESetup.exe` (`294,097,012` bytes / ~280.47 MB, includes `ember-ai` `0.2.0` with Ember Agents)
+- **Windows x64 User Setup Installer**: `.build/win32-x64/user-setup/EmberIDESetup.exe` (`294,105,706` bytes / ~280.48 MB, includes `ember-ai` `0.2.0` with Ember Agents in the right Secondary Side Bar and dedicated `AI Settings` view)
 - **Portable / Unpacked Product Folder**: `../VSCode-win32-x64/Ember IDE.exe`
 
 ## Install Steps (Windows x64)
@@ -13,11 +13,11 @@
 3. Follow the Inno Setup user installer wizard (installs per-user to `%LOCALAPPDATA%\Programs\Ember IDE` without requiring admin rights, with optional Desktop shortcut, PATH registration, and Explorer context menus).
 4. Launch **Ember IDE**. User data and extensions are stored separately from VS Code under `%APPDATA%\Ember IDE` and `%USERPROFILE%\.ember-ide`.
 
-## How to Add Your Groq API Key
-1. Obtain a free API key (`gsk_...`) from the Groq Console.
-2. In Ember IDE, click the **Ember AI** flame icon in the left Activity Bar (or click **Ember AI: Set Key** in the bottom-right status bar, or run `Ember AI: Set Groq API Key` from the Command Palette `Ctrl+Shift+P`).
-3. Click **Set Groq API Key** and paste your key.
-4. Ember IDE validates the key against `https://api.groq.com/openai/v1/models`, loads active chat models, and stores the key encrypted in VS Code `SecretStorage` (`context.secrets`) — never in settings or logs.
+## How to Add Your API Key
+1. Obtain a free API key (e.g. `gsk_...` from Groq Console, or an OpenRouter / custom OpenAI-compatible key).
+2. In the **Ember AI** panel on the right side of the screen (Secondary Side Bar), open **AI Settings** (or click the **⚙** button in Chat, click **Ember AI: Set Key** in the bottom-right status bar, or run `Ember AI: Open AI Settings` from `Ctrl+Shift+P`).
+3. Choose your provider (`groq`, `openrouter`, or `custom`), paste your API key, and save/validate.
+4. Ember IDE validates the key against the provider's `/models` endpoint, loads active chat models, and stores the key encrypted in VS Code `SecretStorage` (`context.secrets`) — never in settings or logs.
 
 ## Free-Tier Quota Behavior
 - Ember IDE tracks a local daily request budget in `context.globalStorageUri/quota-ledger.json` (resets daily at UTC midnight).

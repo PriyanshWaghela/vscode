@@ -33,9 +33,10 @@
   - **Phase 5**: Added `extensions/ember-ai/src/test/agents.test.ts` (8 tests passing), fixed `AgentQueue` slot reservation bug, verified `compile-extension:ember-ai` (0 errors), `esbuild.mts`, and `scripts\code.bat` launch (`EMBER_DEV_PROCS=5`).
   - **Phase 6**: Updated `AGENTS.md`, `AGENT_STATUS.md`, `RESUME.md`, and created `SKILLS.md`, `WORKFLOWS.md`, `SECURITY.md`.
   - **Rebuild & Integration Tests**: Added `extensions/ember-ai/src/test/runtime.test.ts` (12/12 unit + mock-provider integration tests passing), rebuilt `vscode-win32-x64-min` and `vscode-win32-x64-user-setup` (`EmberIDESetup.exe`, `294,097,012` bytes), installed (`INSTALL_EXIT=0`), and verified `ember-ide.ember-ai` (`0.2.0`, 5 views) activates cleanly in installed `Ember IDE.exe` (`1.152.0`, `cd0839ae`).
+  - **Right-Side Agent Layout & Dedicated AI Settings**: Moved `ember-ai` container from left `activitybar` to right `secondarySidebar` (`ViewContainerLocation.AuxiliaryBar`, with zero VS Code core diffs), added `EmberSettingsViewProvider` (`ember-ai.settingsView`, `"AI Settings"`), added `ember-ai.openAgents` and `ember-ai.openSettings` commands + header quick buttons in `Chat`, initialized right panel focus on first launch (`ember-ai.rightPanelInitialized`), verified compile (`0` errors), unit/integration tests (`12/12`), esbuild bundle, dev smoke launch (`EMBER_DEV_PROCS=5`), rebuilt `vscode-win32-x64-min` + `vscode-win32-x64-user-setup` (`294,105,706` bytes), silently installed (`INSTALL_EXIT=0`), and verified all 6 views under `secondarySidebar` + `ember-ide.ember-ai` activation on `onView:ember-ai.chatView` with zero renderer errors.
 
 ## Artifact Paths
-- Installer: `C:\Users\priya\Desktop\reverse engine\ember-ide\.build\win32-x64\user-setup\EmberIDESetup.exe` (`294,097,012` bytes)
+- Installer: `C:\Users\priya\Desktop\reverse engine\ember-ide\.build\win32-x64\user-setup\EmberIDESetup.exe` (`294,105,706` bytes)
 - Product folder: `C:\Users\priya\Desktop\reverse engine\VSCode-win32-x64\Ember IDE.exe`
 
 ## Known Limitations

@@ -40,6 +40,8 @@ type WebviewInboundMessage =
 	| { type: 'setKey' }
 	| { type: 'clearKey' }
 	| { type: 'refreshModels' }
+	| { type: 'openSettings' }
+	| { type: 'openAgents' }
 	| { type: 'selectProvider'; provider: ProviderId }
 	| { type: 'selectModel'; model: string }
 	| { type: 'send'; text: string; context: ContextFlags }
@@ -217,6 +219,14 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 					this.lastError = err instanceof Error ? err.message : 'Failed to load Groq models.';
 				}
 				await this.syncState();
+				break;
+			}
+			case 'openSettings': {
+				await vscode.commands.executeCommand('ember-ai.openSettings');
+				break;
+			}
+			case 'openAgents': {
+				await vscode.commands.executeCommand('ember-ai.openAgents');
 				break;
 			}
 			case 'selectProvider': {
@@ -777,6 +787,8 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
       </select>
       <button id="refreshModelsBtn" class="btn btn-secondary" title="Refresh Models">↻</button>
       <button id="setKeyBtn" class="btn btn-secondary" title="Configure API Key">Key</button>
+      <button id="openAgentsBtn" class="btn btn-secondary" title="Open Ember Agents">Agents</button>
+      <button id="openSettingsBtn" class="btn btn-secondary" title="Open Dedicated AI Settings">⚙</button>
     </div>
     <div class="quota-line">
       <span id="quotaText">Quota: --</span>
@@ -828,6 +840,8 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
       modelPicker: document.getElementById('modelPicker'),
       refreshModelsBtn: document.getElementById('refreshModelsBtn'),
       setKeyBtn: document.getElementById('setKeyBtn'),
+      openAgentsBtn: document.getElementById('openAgentsBtn'),
+      openSettingsBtn: document.getElementById('openSettingsBtn'),
       quotaText: document.getElementById('quotaText'),
       clearChatBtn: document.getElementById('clearChatBtn'),
       localResetBtn: document.getElementById('localResetBtn'),
@@ -1035,6 +1049,8 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
     });
     el.refreshModelsBtn.addEventListener('click', () => vscode.postMessage({ type: 'refreshModels' }));
     el.setKeyBtn.addEventListener('click', () => vscode.postMessage({ type: 'setKey' }));
+    el.openAgentsBtn.addEventListener('click', () => vscode.postMessage({ type: 'openAgents' }));
+    el.openSettingsBtn.addEventListener('click', () => vscode.postMessage({ type: 'openSettings' }));
     el.clearChatBtn.addEventListener('click', () => vscode.postMessage({ type: 'clearChat' }));
     el.localResetBtn.addEventListener('click', () => vscode.postMessage({ type: 'resetLocalQuota' }));
     el.sendBtn.addEventListener('click', sendPrompt);

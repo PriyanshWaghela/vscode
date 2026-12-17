@@ -22,19 +22,20 @@
 | `mcpClient.ts` | Experimental `.ember/mcp.json` stdio JSON-RPC client with approval on every `mcp_call` | Implemented (Experimental) |
 | `browserVerifier.ts` | Experimental Chrome/Playwright MCP or external browser fallback + `browser-verification.md` | Implemented (Experimental) |
 
-## Activity Bar Views (`Ember AI`)
-1. `Chat` (`ember-ai.chatView`) — Multi-provider picker (`groq`, `openrouter`, `custom`), model picker, context chips, code actions, slash commands
+## Right Secondary Side Bar Views (`Ember AI`)
+1. `Chat` (`ember-ai.chatView`) — Multi-provider picker (`groq`, `openrouter`, `custom`), model picker, context chips, code actions, slash commands, quick buttons for `Agents` and `AI Settings`
 2. `Agents` (`ember-ai.agentsView`) — Create/start/pause/resume/stop/retry runs, approval prompts with diff preview, subagent tree, artifacts
 3. `Skills` (`ember-ai.skillsView`) — List/create/open/enable/disable/run `.ember/skills`
 4. `Artifacts` (`ember-ai.artifactsView`) — Browse runs/artifacts, accept/reject diffs, rollback checkpoints
 5. `Security` (`ember-ai.securityView`) — Permission preset controls & live 8-point security audit
+6. `AI Settings` (`ember-ai.settingsView`) — Dedicated AI configuration panel (provider, endpoint, SecretStorage API key save/validate/clear, model selection, quota & local reset, autocomplete toggle/debounce, agent permission presets/caps/command allow & block lists, experimental scheduler toggle)
 
 ## Compile & Test Commands
 - Compile extension: `pnpm run gulp compile-extension:ember-ai`
 - Bundle production dist: `node extensions/ember-ai/esbuild.mts`
-- Run extension unit tests: `node --test extensions/ember-ai/out/test/agents.test.js`
+- Run extension unit & integration tests: `node --test extensions/ember-ai/out/test/agents.test.js extensions/ember-ai/out/test/runtime.test.js`
 
 ## Known Limitations
-- Live LLM execution (`/goal` end-to-end against a remote API) requires a configured API key in `SecretStorage`; automated tests verify parsers, permissions, redaction, checkpoints/rollback, security checks, and queue concurrency offline.
+- Live LLM execution (`/goal` end-to-end against a remote API) requires a configured API key in `SecretStorage`; automated tests verify parsers, permissions, redaction, checkpoints/rollback, security checks, queue concurrency, and mock-provider `AgentRuntime` flows offline.
 - Optional experimental features (`scheduler`, `hooks`, `mcpClient`, `browserVerifier`) have zero heavy external deps; `browserVerifier` falls back to external browser launch if no Playwright/Chrome MCP server is configured in `.ember/mcp.json`.
-- Note: `.build/win32-x64/user-setup/EmberIDESetup.exe` was built before the Ember Agents extension upgrade; re-run `vscode-win32-x64-min` and `vscode-win32-x64-user-setup` when ready to include Ember Agents in the standalone installer.
+- Installer artifact `.build/win32-x64/user-setup/EmberIDESetup.exe` (`294,105,706` bytes) includes `ember-ai` `0.2.0` on the right Secondary Side Bar with all 6 views.
