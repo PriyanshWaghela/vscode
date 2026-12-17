@@ -1,19 +1,18 @@
 # Ember IDE — Session Resume Log
 
 ## Status
-- **Current Milestone**: Milestone 0 Complete (Starting Milestone 1)
+- **Current Milestone**: Milestone 1 Complete (Starting Milestone 2)
 - **Last Updated**: 2026-12-17
-
-## Environment Setup Completed
-- Forked `microsoft/vscode` to `https://github.com/PriyanshWaghela/vscode` (`origin`) with `https://github.com/microsoft/vscode.git` (`upstream`).
-- Installed Node.js `v24.22.3` (`%LOCALAPPDATA%\Programs\nodejs-24.22.3`), `pnpm@12.26.0`, Python `3.12.10` (`%LOCALAPPDATA%\Programs\Python\Python312`), GitHub CLI `2.108.0`, Inno Setup `6.7.3`, and Visual Studio 2022 Build Tools (`Desktop development with C++`, `VC.Runtimes.x86.x64.Spectre`, `VC.ATL`).
-- Archived previous Electron prototype into `legacy/electron-prototype/` (excluded via `.gitignore`).
 
 ## Completed Milestones
 - **Milestone 0 — Fork and launch Code - OSS**:
-  - `pnpm install` built all 20 native modules cleanly.
-  - `pnpm run compile-client` (`gulp compile`) finished with 0 errors.
-  - `node build/lib/preLaunch.ts` downloaded Electron `43.8.13` and `scripts\code.bat` launched unmodified `Code - OSS` (`CODE_OSS_PROCS=4`).
+  - Forked `microsoft/vscode` to `PriyanshWaghela/vscode`, added `upstream` remote, installed Node `v24.22.3`, `pnpm@12.26.0`, Python `3.12.10`, Inno Setup `6.7.3`, VS 2022 Build Tools (with Spectre & ATL).
+  - Compiled Code - OSS (`pnpm run compile-client`, 0 errors) and launched `Code - OSS` via `scripts\code.bat`.
+- **Milestone 1 — Ember branding**:
+  - Branded `product.json` as **Ember IDE** (`nameShort`/`nameLong`: `Ember IDE`, `applicationName`: `ember-ide`, `dataFolderName`: `.ember-ide`, `win32AppUserModelId`: `Ember.EmberIDE`, `win32MutexName`: `ember-ide`, `urlProtocol`: `ember-ide`, Open VSX gallery `https://open-vsx.org/vscode/gallery` & `itemUrl`, `enableTelemetry: false`, removed `voiceWsUrl` and `GitHub.copilot-chat` auto-update list).
+  - Replaced Microsoft branding in `resources/win32/VisualElementsManifest.xml`, `build/lib/electron.ts`, and `build/win32/code.iss`.
+  - Generated Ember IDE Windows icon (`resources/win32/code.ico`), Start tiles (`code_70x70.png`, `code_150x150.png`), and Inno Setup bitmaps (`inno-big-*.bmp`, `inno-small-*.bmp`).
+  - Re-stamped `.build/electron/Ember IDE.exe` and verified launch (`EMBER_PROCS=4`, window title `Ember IDE Dev`).
 
 ## Next Milestone
-- Milestone 1 — Ember branding (`product.json`, Open VSX gallery, telemetry off, Windows icons under `resources/win32`)
+- Milestone 2 — Built-in Ember AI extension scaffold (`extensions/ember-ai`)
