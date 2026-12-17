@@ -32,9 +32,10 @@
   - **Phases 1–4**: Added `src/security/` (`redaction.ts`, `commandPolicy.ts`, `securityChecks.ts`), multi-provider routing (`groq`, `openrouter`, `custom`) in `groq.ts`, all 16 `src/agents/` modules (`agentManager`, `agentRuntime`, `agentQueue`, `subagents`, `skillLoader`, `ruleLoader`, `workflowLoader`, `artifactStore`, `toolRegistry`, `permissions`, `checkpointManager`, `slashCommands`, `scheduler`, `hooks`, `mcpClient`, `browserVerifier`), and 4 new Activity Bar views (`Agents`, `Skills`, `Artifacts`, `Security`) + slash commands in `Chat`.
   - **Phase 5**: Added `extensions/ember-ai/src/test/agents.test.ts` (8 tests passing), fixed `AgentQueue` slot reservation bug, verified `compile-extension:ember-ai` (0 errors), `esbuild.mts`, and `scripts\code.bat` launch (`EMBER_DEV_PROCS=5`).
   - **Phase 6**: Updated `AGENTS.md`, `AGENT_STATUS.md`, `RESUME.md`, and created `SKILLS.md`, `WORKFLOWS.md`, `SECURITY.md`.
+  - **Rebuild & Integration Tests**: Added `extensions/ember-ai/src/test/runtime.test.ts` (12/12 unit + mock-provider integration tests passing), rebuilt `vscode-win32-x64-min` and `vscode-win32-x64-user-setup` (`EmberIDESetup.exe`, `294,097,012` bytes), installed (`INSTALL_EXIT=0`), and verified `ember-ide.ember-ai` (`0.2.0`, 5 views) activates cleanly in installed `Ember IDE.exe` (`1.152.0`, `cd0839ae`).
 
 ## Artifact Paths
-- Installer: `C:\Users\priya\Desktop\reverse engine\ember-ide\.build\win32-x64\user-setup\EmberIDESetup.exe` (`294,054,626` bytes)
+- Installer: `C:\Users\priya\Desktop\reverse engine\ember-ide\.build\win32-x64\user-setup\EmberIDESetup.exe` (`294,097,012` bytes)
 - Product folder: `C:\Users\priya\Desktop\reverse engine\VSCode-win32-x64\Ember IDE.exe`
 
 ## Known Limitations
