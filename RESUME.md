@@ -1,7 +1,7 @@
 # Ember IDE — Session Resume Log
 
 ## Status
-- **Current Milestone**: Milestone 1 Complete (Starting Milestone 2)
+- **Current Milestone**: Milestone 2 Complete (Starting Milestone 3)
 - **Last Updated**: 2026-12-17
 
 ## Completed Milestones
@@ -9,10 +9,11 @@
   - Forked `microsoft/vscode` to `PriyanshWaghela/vscode`, added `upstream` remote, installed Node `v24.22.3`, `pnpm@12.26.0`, Python `3.12.10`, Inno Setup `6.7.3`, VS 2022 Build Tools (with Spectre & ATL).
   - Compiled Code - OSS (`pnpm run compile-client`, 0 errors) and launched `Code - OSS` via `scripts\code.bat`.
 - **Milestone 1 — Ember branding**:
-  - Branded `product.json` as **Ember IDE** (`nameShort`/`nameLong`: `Ember IDE`, `applicationName`: `ember-ide`, `dataFolderName`: `.ember-ide`, `win32AppUserModelId`: `Ember.EmberIDE`, `win32MutexName`: `ember-ide`, `urlProtocol`: `ember-ide`, Open VSX gallery `https://open-vsx.org/vscode/gallery` & `itemUrl`, `enableTelemetry: false`, removed `voiceWsUrl` and `GitHub.copilot-chat` auto-update list).
-  - Replaced Microsoft branding in `resources/win32/VisualElementsManifest.xml`, `build/lib/electron.ts`, and `build/win32/code.iss`.
-  - Generated Ember IDE Windows icon (`resources/win32/code.ico`), Start tiles (`code_70x70.png`, `code_150x150.png`), and Inno Setup bitmaps (`inno-big-*.bmp`, `inno-small-*.bmp`).
-  - Re-stamped `.build/electron/Ember IDE.exe` and verified launch (`EMBER_PROCS=4`, window title `Ember IDE Dev`).
+  - Branded `product.json` as **Ember IDE**, configured Open VSX gallery, disabled telemetry, replaced Microsoft branding in `VisualElementsManifest.xml`, `build/lib/electron.ts`, `build/win32/code.iss`, and generated Ember IDE icons under `resources/win32/`.
+- **Milestone 2 — Built-in Ember AI extension scaffold**:
+  - Created `extensions/ember-ai` (`package.json`, `tsconfig.json`, `esbuild.mts`, `.vscodeignore`, `media/ember-icon.svg`, `src/extension.ts`) contributing Activity Bar container `Ember AI`, `ember-ai.chatView`, commands (`ember-ai.setKey`, `ember-ai.clearKey`, `ember-ai.openChat`, `ember-ai.completeAtCursor`, `ember-ai.resetLocalQuota`), settings (`ember-ai.model`, `ember-ai.dailyBudget`, `ember-ai.autocomplete.enabled`, `ember-ai.autocomplete.debounceMs`), and status bar item.
+  - Registered `extensions/ember-ai/tsconfig.json` in `build/gulpfile.extensions.ts` (and `doPackageLocalExtensionsStream` auto-packages `extensions/*/package.json`).
+  - Compiled `compile-extension:ember-ai` (0 errors) and verified `Ember IDE` launches with `EMBER_PROCS=5`.
 
 ## Next Milestone
-- Milestone 2 — Built-in Ember AI extension scaffold (`extensions/ember-ai`)
+- Milestone 3 — Groq engine + free-tier quota pool (`extensions/ember-ai/src/quota.ts` & `src/groq.ts`)

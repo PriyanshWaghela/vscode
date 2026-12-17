@@ -1,0 +1,107 @@
+{
+  "name": "ember-ai",
+  "displayName": "Ember AI",
+  "description": "Built-in Groq BYOK AI chat, quota routing, and inline autocomplete for Ember IDE.",
+  "version": "0.1.0",
+  "publisher": "ember-ide",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "AI",
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited"
+    }
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "ember-ai",
+          "title": "Ember AI",
+          "icon": "media/ember-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "ember-ai": [
+        {
+          "type": "webview",
+          "id": "ember-ai.chatView",
+          "name": "Ember AI"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "ember-ai.setKey",
+        "title": "Set Groq API Key",
+        "category": "Ember AI"
+      },
+      {
+        "command": "ember-ai.clearKey",
+        "title": "Clear Groq API Key",
+        "category": "Ember AI"
+      },
+      {
+        "command": "ember-ai.openChat",
+        "title": "Open Chat",
+        "category": "Ember AI"
+      },
+      {
+        "command": "ember-ai.completeAtCursor",
+        "title": "Complete at Cursor",
+        "category": "AI"
+      },
+      {
+        "command": "ember-ai.resetLocalQuota",
+        "title": "Local Reset Quota Counter",
+        "category": "Ember AI"
+      }
+    ],
+    "configuration": {
+      "title": "Ember AI",
+      "properties": {
+        "ember-ai.model": {
+          "type": "string",
+          "default": "auto",
+          "description": "Preferred Groq model ID or 'auto' for quota-aware routing."
+        },
+        "ember-ai.dailyBudget": {
+          "type": "number",
+          "default": 8000,
+          "minimum": 1,
+          "description": "Local daily Groq request budget tracked across all features."
+        },
+        "ember-ai.autocomplete.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable Groq-powered inline code autocomplete."
+        },
+        "ember-ai.autocomplete.debounceMs": {
+          "type": "number",
+          "default": 450,
+          "minimum": 100,
+          "maximum": 3000,
+          "description": "Debounce delay in milliseconds before requesting inline autocomplete."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "gulp compile-extension:ember-ai",
+    "watch": "gulp watch-extension:ember-ai"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/PriyanshWaghela/vscode.git"
+  }
+}
