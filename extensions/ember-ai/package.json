@@ -213,7 +213,8 @@
   },
   "scripts": {
     "compile": "gulp compile-extension:ember-ai",
-    "watch": "gulp watch-extension:ember-ai"
+    "watch": "gulp watch-extension:ember-ai",
+    "test": "node --test ./out/test/agents.test.js"
   },
   "repository": {
     "type": "git",

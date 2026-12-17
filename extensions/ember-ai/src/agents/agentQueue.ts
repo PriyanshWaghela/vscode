@@ -19,10 +19,11 @@ export class AgentQueue {
 	}
 
 	async run<T>(fn: () => Promise<T>): Promise<T> {
-		if (this.activeCount >= this.maxConcurrency) {
+		if (this.activeCount < this.maxConcurrency) {
+			this.activeCount += 1;
+		} else {
 			await new Promise<void>(resolve => this.waiting.push(resolve));
 		}
-		this.activeCount += 1;
 		try {
 			return await fn();
 		} finally {
@@ -35,6 +36,7 @@ export class AgentQueue {
 		while (this.activeCount < this.maxConcurrency && this.waiting.length > 0) {
 			const next = this.waiting.shift();
 			if (next) {
+				this.activeCount += 1;
 				next();
 			}
 		}
