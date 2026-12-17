@@ -1,7 +1,7 @@
 # Ember IDE — Session Resume Log
 
 ## Status
-- **Current Milestone**: Milestone 7 Complete (All MVP Milestones 0–7 Finished)
+- **Current Milestone**: Ember Agents — Phase 0 Audit Complete (Starting Phase 1)
 - **Last Updated**: 2026-12-17
 
 ## Completed Milestones
