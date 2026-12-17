@@ -3,6 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+export type ProviderId = 'groq' | 'openrouter' | 'custom';
+
 export type QuotaFeature =
 	| 'autocomplete'
 	| 'chat'
@@ -50,6 +52,7 @@ export interface ChatMessageInput {
 
 export interface GroqChatRequest {
 	model: string;
+	provider?: ProviderId;
 	messages: ChatMessageInput[];
 	feature?: QuotaFeature;
 	temperature?: number;
@@ -59,6 +62,7 @@ export interface GroqChatRequest {
 export interface GroqChatResponse {
 	content: string;
 	model: string;
+	provider: ProviderId;
 	tokensUsed: number;
 	latencyMs: number;
 	quota: QuotaSnapshot;

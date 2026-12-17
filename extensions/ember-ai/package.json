@@ -1,8 +1,8 @@
 {
   "name": "ember-ai",
   "displayName": "Ember AI",
-  "description": "Built-in Groq BYOK AI chat, quota routing, and inline autocomplete for Ember IDE.",
-  "version": "0.1.0",
+  "description": "Built-in BYOK AI chat, quota-aware routing, inline autocomplete, and Ember Agents for Ember IDE.",
+  "version": "0.2.0",
   "publisher": "ember-ide",
   "license": "MIT",
   "engines": {
@@ -36,19 +36,39 @@
         {
           "type": "webview",
           "id": "ember-ai.chatView",
-          "name": "Ember AI"
+          "name": "Chat"
+        },
+        {
+          "type": "webview",
+          "id": "ember-ai.agentsView",
+          "name": "Agents"
+        },
+        {
+          "type": "webview",
+          "id": "ember-ai.skillsView",
+          "name": "Skills"
+        },
+        {
+          "type": "webview",
+          "id": "ember-ai.artifactsView",
+          "name": "Artifacts"
+        },
+        {
+          "type": "webview",
+          "id": "ember-ai.securityView",
+          "name": "Security"
         }
       ]
     },
     "commands": [
       {
         "command": "ember-ai.setKey",
-        "title": "Set Groq API Key",
+        "title": "Set API Key",
         "category": "Ember AI"
       },
       {
         "command": "ember-ai.clearKey",
-        "title": "Clear Groq API Key",
+        "title": "Clear API Key",
         "category": "Ember AI"
       },
       {
@@ -65,26 +85,62 @@
         "command": "ember-ai.resetLocalQuota",
         "title": "Local Reset Quota Counter",
         "category": "Ember AI"
+      },
+      {
+        "command": "ember-ai.createSkill",
+        "title": "Create Skill",
+        "category": "Ember AI"
+      },
+      {
+        "command": "ember-ai.runSkill",
+        "title": "Run Skill",
+        "category": "Ember AI"
+      },
+      {
+        "command": "ember-ai.createRule",
+        "title": "Create Rule",
+        "category": "Ember AI"
+      },
+      {
+        "command": "ember-ai.runWorkflow",
+        "title": "Run Workflow",
+        "category": "Ember AI"
+      },
+      {
+        "command": "ember-ai.rollbackRun",
+        "title": "Rollback Run Checkpoint",
+        "category": "Ember AI"
       }
     ],
     "configuration": {
       "title": "Ember AI",
       "properties": {
+        "ember-ai.provider": {
+          "type": "string",
+          "enum": ["groq", "openrouter", "custom"],
+          "default": "groq",
+          "description": "Active AI provider for chat, autocomplete, and agents."
+        },
+        "ember-ai.customEndpoint": {
+          "type": "string",
+          "default": "",
+          "description": "Base URL (ending with /v1) when ember-ai.provider is set to 'custom'."
+        },
         "ember-ai.model": {
           "type": "string",
           "default": "auto",
-          "description": "Preferred Groq model ID or 'auto' for quota-aware routing."
+          "description": "Preferred model ID or 'auto' for quota-aware routing."
         },
         "ember-ai.dailyBudget": {
           "type": "number",
           "default": 8000,
           "minimum": 1,
-          "description": "Local daily Groq request budget tracked across all features."
+          "description": "Local daily request budget tracked across all features."
         },
         "ember-ai.autocomplete.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Enable Groq-powered inline code autocomplete."
+          "description": "Enable inline code autocomplete."
         },
         "ember-ai.autocomplete.debounceMs": {
           "type": "number",
@@ -92,6 +148,65 @@
           "minimum": 100,
           "maximum": 3000,
           "description": "Debounce delay in milliseconds before requesting inline autocomplete."
+        },
+        "ember-ai.scheduler.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable experimental scheduled agent tasks while Ember IDE is open."
+        },
+        "ember-ai.agents.permissionPreset": {
+          "type": "string",
+          "enum": ["review", "auto", "turbo"],
+          "default": "review",
+          "description": "Permission preset for Ember Agents (review requires all approvals; auto permits safe reads; turbo allows autoApplyWrites if enabled)."
+        },
+        "ember-ai.agents.autoApplyWrites": {
+          "type": "boolean",
+          "default": false,
+          "description": "When true under turbo preset, agent file writes skip diff approval prompts."
+        },
+        "ember-ai.agents.allowedCommands": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Explicitly allowlisted command prefixes (dangerous commands remain blocked)."
+        },
+        "ember-ai.agents.blockedCommands": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Additional command patterns blocked from agent execution."
+        },
+        "ember-ai.agents.maxRequestsPerRun": {
+          "type": "number",
+          "default": 10,
+          "minimum": 1,
+          "description": "Maximum model requests allowed per agent run."
+        },
+        "ember-ai.agents.maxStepsPerRun": {
+          "type": "number",
+          "default": 20,
+          "minimum": 1,
+          "description": "Maximum reasoning/tool steps allowed per agent run."
+        },
+        "ember-ai.agents.maxTokensPerRun": {
+          "type": "number",
+          "default": 20000,
+          "minimum": 500,
+          "description": "Maximum estimated tokens allowed per agent run."
+        },
+        "ember-ai.agents.maxMinutesPerRun": {
+          "type": "number",
+          "default": 5,
+          "minimum": 1,
+          "description": "Maximum wall-clock minutes allowed per agent run."
+        },
+        "ember-ai.agents.maxParallelAgents": {
+          "type": "number",
+          "default": 2,
+          "minimum": 1,
+          "maximum": 4,
+          "description": "Maximum concurrent agent/subagent runs."
         }
       }
     }

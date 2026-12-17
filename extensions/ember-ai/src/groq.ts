@@ -5,13 +5,20 @@
 
 import * as vscode from 'vscode';
 import { QuotaPool } from './quota';
-import { ChatMessageInput, GroqChatRequest, GroqChatResponse, GroqModel, QuotaFeature } from './types';
+import { redactText } from './security/redaction';
+import { ChatMessageInput, GroqChatRequest, GroqChatResponse, GroqModel, ProviderId, QuotaFeature } from './types';
 
 const GROQ_BASE_URL = 'https://api.groq.com/openai/v1';
-const SECRET_KEY = 'ember-ai.groqApiKey';
+const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
 const MODEL_CACHE_TTL_MS = 10 * 60 * 1000;
 const DEFAULT_429_COOLDOWN_MS = 60 * 1000;
 const MAX_RETRY_ATTEMPTS = 3;
+
+const SECRET_KEYS: Record<ProviderId, string> = {
+	groq: 'ember-ai.groqApiKey',
+	openrouter: 'ember-ai.openrouterApiKey',
+	custom: 'ember-ai.customApiKey',
+};
 
 const NON_CHAT_PREFIXES = ['whisper-', 'playai-tts', 'distil-whisper'];
 
@@ -111,39 +118,59 @@ function toAbortSignal(token?: vscode.CancellationToken): { signal?: AbortSignal
 }
 
 export class GroqGateway {
-	private cachedModels: GroqModel[] = [];
-	private modelsFetchedAt = 0;
+	private readonly cachedModels = new Map<ProviderId, { models: GroqModel[]; fetchedAt: number }>();
 
 	constructor(
 		private readonly secrets: vscode.SecretStorage,
 		private readonly quotaPool: QuotaPool,
 	) { }
 
-	async hasKey(): Promise<boolean> {
-		const key = await this.secrets.get(SECRET_KEY);
+	getActiveProvider(): ProviderId {
+		const configured = vscode.workspace.getConfiguration('ember-ai').get<string>('provider', 'groq');
+		if (configured === 'openrouter' || configured === 'custom') {
+			return configured;
+		}
+		return 'groq';
+	}
+
+	private getBaseUrl(provider: ProviderId): string {
+		if (provider === 'openrouter') {
+			return OPENROUTER_BASE_URL;
+		}
+		if (provider === 'custom') {
+			const custom = vscode.workspace.getConfiguration('ember-ai').get<string>('customEndpoint', '').trim();
+			if (!custom) {
+				throw new Error('Custom OpenAI-compatible endpoint is empty. Configure "ember-ai.customEndpoint" in Settings.');
+			}
+			return custom.replace(/\/+$/, '');
+		}
+		return GROQ_BASE_URL;
+	}
+
+	async hasKey(provider = this.getActiveProvider()): Promise<boolean> {
+		const key = await this.secrets.get(SECRET_KEYS[provider]);
 		return Boolean(key && key.trim().length > 0);
 	}
 
-	async clearKey(): Promise<void> {
-		this.cachedModels = [];
-		this.modelsFetchedAt = 0;
-		await this.secrets.delete(SECRET_KEY);
+	async clearKey(provider = this.getActiveProvider()): Promise<void> {
+		this.cachedModels.delete(provider);
+		await this.secrets.delete(SECRET_KEYS[provider]);
 	}
 
-	async validateAndSaveKey(rawKey: string): Promise<GroqModel[]> {
+	async validateAndSaveKey(rawKey: string, provider = this.getActiveProvider()): Promise<GroqModel[]> {
 		const trimmed = rawKey.trim();
 		if (!trimmed) {
-			throw new Error('Groq API key cannot be empty.');
+			throw new Error('API key cannot be empty.');
 		}
-		const models = await this.fetchModelsWithKey(trimmed);
-		await this.secrets.store(SECRET_KEY, trimmed);
-		this.cachedModels = models;
-		this.modelsFetchedAt = Date.now();
+		const models = await this.fetchModelsWithKey(trimmed, provider);
+		await this.secrets.store(SECRET_KEYS[provider], trimmed);
+		this.cachedModels.set(provider, { models, fetchedAt: Date.now() });
 		return models;
 	}
 
-	private async fetchModelsWithKey(apiKey: string): Promise<GroqModel[]> {
-		const res = await fetch(`${GROQ_BASE_URL}/models`, {
+	private async fetchModelsWithKey(apiKey: string, provider: ProviderId): Promise<GroqModel[]> {
+		const baseUrl = this.getBaseUrl(provider);
+		const res = await fetch(`${baseUrl}/models`, {
 			method: 'GET',
 			headers: {
 				Authorization: `Bearer ${apiKey}`,
@@ -162,9 +189,9 @@ export class GroqGateway {
 				// ignore parse failure
 			}
 			if (res.status === 401 || res.status === 403) {
-				throw new Error(`Invalid Groq API key: ${detail}`);
+				throw new Error(`Invalid ${provider} API key: ${detail}`);
 			}
-			throw new Error(`Failed to fetch Groq models: ${detail}`);
+			throw new Error(`Failed to fetch ${provider} models: ${detail}`);
 		}
 
 		const payload = (await res.json()) as RawModelsResponse;
@@ -172,29 +199,29 @@ export class GroqGateway {
 			.filter(isChatCapableModel)
 			.map<GroqModel>(m => ({
 				id: m.id,
-				ownedBy: m.owned_by ?? 'groq',
+				ownedBy: m.owned_by ?? provider,
 				active: m.active !== false,
 				contextWindow: m.context_window,
 			}))
 			.sort((a, b) => a.id.localeCompare(b.id));
 
 		if (models.length === 0) {
-			throw new Error('Groq returned no active chat models for this key.');
+			throw new Error(`${provider} returned no active chat models for this key.`);
 		}
 		return models;
 	}
 
-	async listModels(forceRefresh = false): Promise<GroqModel[]> {
-		if (!forceRefresh && this.cachedModels.length > 0 && Date.now() - this.modelsFetchedAt < MODEL_CACHE_TTL_MS) {
-			return this.cachedModels;
+	async listModels(forceRefresh = false, provider = this.getActiveProvider()): Promise<GroqModel[]> {
+		const cached = this.cachedModels.get(provider);
+		if (!forceRefresh && cached && cached.models.length > 0 && Date.now() - cached.fetchedAt < MODEL_CACHE_TTL_MS) {
+			return cached.models;
 		}
-		const key = (await this.secrets.get(SECRET_KEY))?.trim();
+		const key = (await this.secrets.get(SECRET_KEYS[provider]))?.trim();
 		if (!key) {
-			throw new Error('No Groq API key saved. Run "Ember AI: Set Groq API Key" first.');
+			throw new Error(`No ${provider} API key saved. Run "Ember AI: Set Groq API Key" first.`);
 		}
-		const models = await this.fetchModelsWithKey(key);
-		this.cachedModels = models;
-		this.modelsFetchedAt = Date.now();
+		const models = await this.fetchModelsWithKey(key, provider);
+		this.cachedModels.set(provider, { models, fetchedAt: Date.now() });
 		return models;
 	}
 
@@ -220,18 +247,20 @@ export class GroqGateway {
 	}
 
 	async chatCompletion(req: GroqChatRequest, token?: vscode.CancellationToken): Promise<GroqChatResponse> {
+		const provider: ProviderId = req.provider ?? this.getActiveProvider();
 		const feature: QuotaFeature = req.feature ?? 'chat';
-		const key = (await this.secrets.get(SECRET_KEY))?.trim();
+		const key = (await this.secrets.get(SECRET_KEYS[provider]))?.trim();
 		if (!key) {
-			throw new Error('No Groq API key configured. Click "Set Groq API Key" to begin.');
+			throw new Error(`No ${provider} API key configured. Click "Set Groq API Key" to begin.`);
 		}
 
 		const budgetCheck = await this.quotaPool.checkBudget(feature);
 		if (!budgetCheck.allowed) {
-			throw new Error(budgetCheck.reason ?? 'Local daily Groq quota reached.');
+			throw new Error(budgetCheck.reason ?? 'Local daily quota reached.');
 		}
 
-		const models = await this.listModels(false);
+		const baseUrl = this.getBaseUrl(provider);
+		const models = await this.listModels(false, provider);
 		const ordered = this.orderCandidates(models, req.model || 'auto', feature);
 
 		const eligible: string[] = [];
@@ -249,9 +278,15 @@ export class GroqGateway {
 			throw new Error(lastSkipReason);
 		}
 
+		// Redact secrets from every outgoing message before hitting external API
+		const sanitizedMessages: ChatMessageInput[] = req.messages.map(m => ({
+			role: m.role,
+			content: redactText(m.content).redacted,
+		}));
+
 		const attempts = eligible.slice(0, MAX_RETRY_ATTEMPTS);
 		const { signal, dispose } = toAbortSignal(token);
-		let lastError = 'Groq request failed.';
+		let lastError = `${provider} request failed.`;
 
 		try {
 			for (let i = 0; i < attempts.length; i++) {
@@ -262,7 +297,7 @@ export class GroqGateway {
 				const modelId = attempts[i];
 				const startedAt = Date.now();
 				try {
-					const res = await fetch(`${GROQ_BASE_URL}/chat/completions`, {
+					const res = await fetch(`${baseUrl}/chat/completions`, {
 						method: 'POST',
 						headers: {
 							Authorization: `Bearer ${key}`,
@@ -270,7 +305,7 @@ export class GroqGateway {
 						},
 						body: JSON.stringify({
 							model: modelId,
-							messages: req.messages,
+							messages: sanitizedMessages,
 							stream: false,
 							temperature: req.temperature ?? 0.2,
 							max_tokens: req.maxTokens ?? 1024,
@@ -296,9 +331,9 @@ export class GroqGateway {
 							// ignore
 						}
 						if (res.status === 401 || res.status === 403) {
-							throw new Error(`Invalid Groq API key: ${detail}`);
+							throw new Error(`Invalid ${provider} API key: ${detail}`);
 						}
-						lastError = `Groq error on ${modelId}: ${detail}`;
+						lastError = `${provider} error on ${modelId}: ${detail}`;
 						continue;
 					}
 
@@ -308,12 +343,13 @@ export class GroqGateway {
 					const tokens =
 						typeof data.usage?.total_tokens === 'number' && data.usage.total_tokens > 0
 							? data.usage.total_tokens
-							: estimateTokens(req.messages, content);
+							: estimateTokens(sanitizedMessages, content);
 
 					const quota = await this.quotaPool.recordSuccess(actualModel, feature, tokens);
 					return {
 						content,
 						model: actualModel,
+						provider,
 						tokensUsed: tokens,
 						latencyMs: Date.now() - startedAt,
 						quota,
@@ -322,8 +358,8 @@ export class GroqGateway {
 					if (err instanceof vscode.CancellationError || token?.isCancellationRequested || (err instanceof Error && err.name === 'AbortError')) {
 						throw new vscode.CancellationError();
 					}
-					const msg = err instanceof Error ? err.message : 'Network error calling Groq';
-					if (msg.startsWith('Invalid Groq API key')) {
+					const msg = err instanceof Error ? err.message : `Network error calling ${provider}`;
+					if (msg.startsWith('Invalid ')) {
 						throw err;
 					}
 					lastError = msg;

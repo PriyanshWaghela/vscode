@@ -4,15 +4,24 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as vscode from 'vscode';
+import { AgentManager } from './agents/agentManager';
+import { TriggerMode } from './agents/agentTypes';
 import { EmberInlineCompletionProvider } from './autocomplete';
 import { EmberChatViewProvider } from './chatView';
 import { GroqGateway } from './groq';
 import { QuotaPool } from './quota';
 import { AutocompleteState } from './types';
+import { EmberAgentsViewProvider } from './views/agentsView';
+import { EmberArtifactsViewProvider } from './views/artifactsView';
+import { EmberSecurityViewProvider } from './views/securityView';
+import { EmberSkillsViewProvider } from './views/skillsView';
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
 	const quotaPool = new QuotaPool(context.globalStorageUri);
 	const groqGateway = new GroqGateway(context.secrets, quotaPool);
+	const agentManager = new AgentManager(groqGateway);
+	context.subscriptions.push(agentManager);
+
 	let autocompleteState: AutocompleteState = 'idle';
 
 	const statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
@@ -22,23 +31,49 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	const updateStatusBar = async () => {
 		const config = vscode.workspace.getConfiguration('ember-ai');
 		const model = config.get<string>('model', 'auto');
+		const provider = groqGateway.getActiveProvider();
 		const snap = await quotaPool.getSnapshot();
-		const hasKey = await groqGateway.hasKey();
+		const hasKey = await groqGateway.hasKey(provider);
 		if (!hasKey) {
-			statusBarItem.text = `$(flame) Ember AI: Set Key`;
-			statusBarItem.tooltip = 'Click to open Ember AI and configure your Groq API key';
+			statusBarItem.text = `$(flame) Ember AI (${provider}): Set Key`;
+			statusBarItem.tooltip = `Click to open Ember AI and configure your ${provider} API key`;
 		} else if (snap.remainingDaily <= 0) {
 			statusBarItem.text = `$(warning) Ember AI: 0/${snap.globalBudget} left`;
-			statusBarItem.tooltip = 'Local daily Groq quota reached — editor remains fully usable';
+			statusBarItem.tooltip = 'Local daily quota reached — editor remains fully usable';
 		} else {
 			const acTag = autocompleteState !== 'idle' ? ` · ac:${autocompleteState}` : '';
-			statusBarItem.text = `$(flame) Ember AI: ${snap.remainingDaily} left (${model})${acTag}`;
-			statusBarItem.tooltip = `Model: ${model} | Daily used: ${snap.totalRequests}/${snap.globalBudget} | Autocomplete: ${autocompleteState}`;
+			statusBarItem.text = `$(flame) Ember AI: ${snap.remainingDaily} left (${provider}/${model})${acTag}`;
+			statusBarItem.tooltip = `Provider: ${provider} | Model: ${model} | Daily used: ${snap.totalRequests}/${snap.globalBudget} | Autocomplete: ${autocompleteState}`;
 		}
 		statusBarItem.show();
 	};
 
-	const chatProvider = new EmberChatViewProvider(groqGateway, quotaPool, updateStatusBar);
+	const chatProvider = new EmberChatViewProvider(groqGateway, quotaPool, agentManager, updateStatusBar);
+	const agentsProvider = new EmberAgentsViewProvider(agentManager);
+	const skillsProvider = new EmberSkillsViewProvider(agentManager);
+	const artifactsProvider = new EmberArtifactsViewProvider(agentManager);
+	const securityProvider = new EmberSecurityViewProvider(agentManager);
+
+	const refreshAllViews = async () => {
+		await Promise.all([
+			updateStatusBar(),
+			chatProvider.refresh(),
+			agentsProvider.refresh(),
+			skillsProvider.refresh(),
+			artifactsProvider.refresh(),
+			securityProvider.refresh(),
+		]);
+	};
+
+	context.subscriptions.push(
+		agentManager.onDidChange(() => {
+			void agentsProvider.refresh();
+			void artifactsProvider.refresh();
+			void skillsProvider.refresh();
+			void updateStatusBar();
+		})
+	);
+
 	const inlineProvider = new EmberInlineCompletionProvider(
 		groqGateway,
 		quotaPool,
@@ -60,10 +95,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		vscode.window.registerWebviewViewProvider('ember-ai.chatView', chatProvider, {
 			webviewOptions: { retainContextWhenHidden: true },
 		}),
+		vscode.window.registerWebviewViewProvider('ember-ai.agentsView', agentsProvider, {
+			webviewOptions: { retainContextWhenHidden: true },
+		}),
+		vscode.window.registerWebviewViewProvider('ember-ai.skillsView', skillsProvider),
+		vscode.window.registerWebviewViewProvider('ember-ai.artifactsView', artifactsProvider),
+		vscode.window.registerWebviewViewProvider('ember-ai.securityView', securityProvider),
 		vscode.commands.registerCommand('ember-ai.setKey', async () => {
+			const provider = groqGateway.getActiveProvider();
 			const key = await vscode.window.showInputBox({
-				title: 'Ember AI: Set Groq API Key',
-				prompt: 'Paste your free Groq API key (stored securely in SecretStorage)',
+				title: `Ember AI: Set ${provider} API Key`,
+				prompt: `Paste your ${provider} API key (stored securely in SecretStorage)`,
 				password: true,
 				ignoreFocusOut: true,
 			});
@@ -72,26 +114,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 			}
 			try {
 				const models = await vscode.window.withProgress(
-					{ location: vscode.ProgressLocation.Notification, title: 'Validating Groq API key...' },
-					() => groqGateway.validateAndSaveKey(key)
+					{ location: vscode.ProgressLocation.Notification, title: `Validating ${provider} API key...` },
+					() => groqGateway.validateAndSaveKey(key, provider)
 				);
 				autocompleteState = 'idle';
-				await updateStatusBar();
-				await chatProvider.refresh();
-				vscode.window.showInformationMessage(`Groq API key saved (${models.length} active models loaded).`);
+				await refreshAllViews();
+				vscode.window.showInformationMessage(`${provider} API key saved (${models.length} active models loaded).`);
 				return true;
 			} catch (err) {
-				const msg = err instanceof Error ? err.message : 'Failed to validate Groq API key.';
+				const msg = err instanceof Error ? err.message : `Failed to validate ${provider} API key.`;
 				vscode.window.showErrorMessage(msg);
 				return false;
 			}
 		}),
 		vscode.commands.registerCommand('ember-ai.clearKey', async () => {
-			await groqGateway.clearKey();
+			const provider = groqGateway.getActiveProvider();
+			await groqGateway.clearKey(provider);
 			autocompleteState = 'idle';
-			await updateStatusBar();
-			await chatProvider.refresh();
-			vscode.window.showInformationMessage('Groq API key cleared from SecretStorage.');
+			await refreshAllViews();
+			vscode.window.showInformationMessage(`${provider} API key cleared from SecretStorage.`);
 		}),
 		vscode.commands.registerCommand('ember-ai.openChat', async () => {
 			await vscode.commands.executeCommand('workbench.view.extension.ember-ai');
@@ -101,7 +142,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		}),
 		vscode.commands.registerCommand('ember-ai.resetLocalQuota', async () => {
 			const confirm = await vscode.window.showWarningMessage(
-				'Reset Ember IDE local daily quota counter? This only resets local IDE tracking, not your Groq account rate limits.',
+				'Reset Ember IDE local daily quota counter? This only resets local IDE tracking, not your provider account rate limits.',
 				{ modal: true },
 				'Local Reset'
 			);
@@ -110,15 +151,105 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 			}
 			await quotaPool.resetLocal();
 			autocompleteState = 'idle';
-			await updateStatusBar();
-			await chatProvider.refresh();
+			await refreshAllViews();
 			vscode.window.showInformationMessage('Local daily quota counter reset.');
+		}),
+		vscode.commands.registerCommand('ember-ai.createSkill', async () => {
+			const name = await vscode.window.showInputBox({ prompt: 'Skill name (e.g. code-review)', ignoreFocusOut: true });
+			if (!name) {
+				return;
+			}
+			const description = (await vscode.window.showInputBox({ prompt: 'Skill description', ignoreFocusOut: true })) ?? '';
+			const triggerPick = await vscode.window.showQuickPick(['manual', 'always_on', 'model_decision', 'glob'], {
+				placeHolder: 'Select skill trigger',
+			});
+			const trigger = (triggerPick ?? 'manual') as TriggerMode;
+			const p = await agentManager.createSkill(name, description, trigger, `# ${name}\n\nProvide step-by-step instructions here.`);
+			const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(p));
+			await vscode.window.showTextDocument(doc);
+			await skillsProvider.refresh();
+		}),
+		vscode.commands.registerCommand('ember-ai.runSkill', async () => {
+			const skills = (await agentManager.getSkills()).filter(s => s.enabled);
+			if (skills.length === 0) {
+				vscode.window.showInformationMessage('No enabled workspace skills found under .ember/skills/*/SKILL.md.');
+				return;
+			}
+			const pick = await vscode.window.showQuickPick(
+				skills.map(s => ({ label: s.name, description: s.description })),
+				{ placeHolder: 'Select skill to run as agent task' }
+			);
+			if (!pick) {
+				return;
+			}
+			await agentManager.createAndStartRun({
+				title: `Skill: ${pick.label}`,
+				goal: `Run skill "${pick.label}"`,
+				mode: 'skill',
+				explicitSkillName: pick.label,
+			});
+		}),
+		vscode.commands.registerCommand('ember-ai.createRule', async () => {
+			const name = await vscode.window.showInputBox({ prompt: 'Rule name (e.g. strict-typescript)', ignoreFocusOut: true });
+			if (!name) {
+				return;
+			}
+			const triggerPick = await vscode.window.showQuickPick(['always_on', 'model_decision', 'glob', 'manual'], {
+				placeHolder: 'Select rule trigger',
+			});
+			const trigger = (triggerPick ?? 'always_on') as TriggerMode;
+			const body = (await vscode.window.showInputBox({ prompt: 'Rule content', ignoreFocusOut: true })) ?? `# ${name}`;
+			const p = await agentManager.createRule(name, trigger, body);
+			const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(p));
+			await vscode.window.showTextDocument(doc);
+		}),
+		vscode.commands.registerCommand('ember-ai.runWorkflow', async () => {
+			const workflows = await agentManager.getWorkflows();
+			if (workflows.length === 0) {
+				vscode.window.showInformationMessage('No workflows found under .ember/workflows/*.md.');
+				return;
+			}
+			const pick = await vscode.window.showQuickPick(
+				workflows.map(w => ({ label: w.name, description: w.description })),
+				{ placeHolder: 'Select workflow to execute' }
+			);
+			if (!pick) {
+				return;
+			}
+			await agentManager.createAndStartRun({
+				title: `Workflow: ${pick.label}`,
+				goal: `Execute workflow "${pick.label}"`,
+				mode: 'workflow',
+				explicitWorkflowName: pick.label,
+			});
+		}),
+		vscode.commands.registerCommand('ember-ai.rollbackRun', async () => {
+			const root = agentManager.getWorkspaceRoot();
+			if (!root) {
+				vscode.window.showWarningMessage('Open a workspace folder first.');
+				return;
+			}
+			const checkpoints = await agentManager.checkpoints.listCheckpoints(root);
+			if (checkpoints.length === 0) {
+				vscode.window.showInformationMessage('No checkpoints found under .ember/checkpoints/.');
+				return;
+			}
+			const runId = await vscode.window.showQuickPick(checkpoints, { placeHolder: 'Select checkpoint runId to roll back' });
+			if (!runId) {
+				return;
+			}
+			const res = await agentManager.rollbackRun(runId);
+			vscode.window.showInformationMessage(
+				`Rolled back ${runId}: restored ${res.restoredFiles.length} file(s), removed ${res.removedFiles.length} file(s).`
+			);
 		}),
 		vscode.workspace.onDidChangeConfiguration(e => {
 			if (e.affectsConfiguration('ember-ai')) {
-				void updateStatusBar();
-				void chatProvider.refresh();
+				void refreshAllViews();
 			}
+		}),
+		vscode.workspace.onDidGrantWorkspaceTrust(() => {
+			void securityProvider.refresh();
 		}),
 		vscode.window.onDidChangeActiveTextEditor(() => {
 			void chatProvider.refresh();

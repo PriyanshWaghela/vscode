@@ -6,9 +6,12 @@
 import * as crypto from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { AgentManager } from './agents/agentManager';
+import { parseSlashCommand } from './agents/slashCommands';
 import { GroqGateway } from './groq';
 import { QuotaPool } from './quota';
-import { ChatMessageInput, GroqModel, QuotaSnapshot } from './types';
+import { redactText } from './security/redaction';
+import { ChatMessageInput, GroqModel, ProviderId, QuotaSnapshot } from './types';
 
 interface UiChatMessage {
 	id: string;
@@ -37,6 +40,7 @@ type WebviewInboundMessage =
 	| { type: 'setKey' }
 	| { type: 'clearKey' }
 	| { type: 'refreshModels' }
+	| { type: 'selectProvider'; provider: ProviderId }
 	| { type: 'selectModel'; model: string }
 	| { type: 'send'; text: string; context: ContextFlags }
 	| { type: 'stop' }
@@ -56,6 +60,7 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 	constructor(
 		private readonly groqGateway: GroqGateway,
 		private readonly quotaPool: QuotaPool,
+		private readonly agentManager: AgentManager,
 		private readonly onStateChanged: () => Promise<void>,
 	) { }
 
@@ -161,6 +166,7 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 
 		const config = vscode.workspace.getConfiguration('ember-ai');
 		const selectedModel = config.get<string>('model', 'auto');
+		const selectedProvider = this.groqGateway.getActiveProvider();
 		const quota: QuotaSnapshot = await this.quotaPool.getSnapshot();
 
 		await this.view.webview.postMessage({
@@ -168,6 +174,7 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 			hasKey,
 			models: this.models,
 			selectedModel,
+			selectedProvider,
 			quota,
 			messages: this.messages,
 			sending: this.sending,
@@ -209,6 +216,14 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 				} catch (err) {
 					this.lastError = err instanceof Error ? err.message : 'Failed to load Groq models.';
 				}
+				await this.syncState();
+				break;
+			}
+			case 'selectProvider': {
+				await vscode.workspace.getConfiguration('ember-ai').update('provider', msg.provider, vscode.ConfigurationTarget.Global);
+				this.models = [];
+				this.lastError = null;
+				await this.onStateChanged();
 				await this.syncState();
 				break;
 			}
@@ -258,9 +273,182 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 		}
 	}
 
+	private async handleSlashCommand(trimmed: string, contextFlags: ContextFlags): Promise<boolean> {
+		const parsed = parseSlashCommand(trimmed);
+		if (!parsed) {
+			return false;
+		}
+		const pushReply = async (text: string, modelLabel = 'ember-agents') => {
+			this.messages = [
+				...this.messages,
+				{ id: `u-${Date.now()}`, role: 'user', content: trimmed },
+				{ id: `a-${Date.now() + 1}`, role: 'assistant', content: text, model: modelLabel },
+			];
+			await this.syncState();
+		};
+
+		try {
+			switch (parsed.command) {
+				case 'plan': {
+					const goal = parsed.arg || 'Analyze the current workspace and create a plan.';
+					const run = await this.agentManager.createAndStartRun({ title: `Plan: ${goal.slice(0, 36)}`, goal, mode: 'plan' });
+					await pushReply(`Started plan-only run **${run.id}**. Open **Ember AI → Agents** / **Artifacts** to inspect \`plan.md\` and \`tasks.md\`.`);
+					return true;
+				}
+				case 'goal': {
+					const goal = parsed.arg || 'Complete requested task in current workspace.';
+					const run = await this.agentManager.createAndStartRun({ title: `Goal: ${goal.slice(0, 36)}`, goal, mode: 'goal' });
+					await pushReply(`Started \`/goal\` run **${run.id}**. Review pending approvals in **Ember AI → Agents**.`);
+					return true;
+				}
+				case 'review': {
+					const target = parsed.arg || vscode.window.activeTextEditor?.document.uri.fsPath || 'current workspace';
+					const run = await this.agentManager.createAndStartRun({
+						title: `Review: ${path.basename(target)}`,
+						goal: `Review ${target} for bugs, edge cases, and security issues without modifying files.`,
+						mode: 'review',
+					});
+					await pushReply(`Started read-only reviewer run **${run.id}** for \`${target}\`.`);
+					return true;
+				}
+				case 'verify': {
+					const run = await this.agentManager.createAndStartRun({
+						title: 'Verify & Security Audit',
+						goal: parsed.arg || 'Run security checks and produce security-report.md',
+						mode: 'verify',
+					});
+					await pushReply(`Started \`/verify\` run **${run.id}**.`);
+					return true;
+				}
+				case 'skill': {
+					if (!parsed.arg) {
+						await pushReply('Usage: `/skill <name>`');
+						return true;
+					}
+					const run = await this.agentManager.createAndStartRun({
+						title: `Skill: ${parsed.arg}`,
+						goal: `Execute skill "${parsed.arg}".`,
+						mode: 'skill',
+						explicitSkillName: parsed.arg,
+					});
+					await pushReply(`Started skill run **${run.id}** for \`${parsed.arg}\`.`);
+					return true;
+				}
+				case 'browser': {
+					if (!parsed.arg) {
+						await pushReply('Usage: `/browser <url>`');
+						return true;
+					}
+					const root = this.agentManager.getWorkspaceRoot();
+					if (!root) {
+						await pushReply('Open a workspace folder first.');
+						return true;
+					}
+					const run = await this.agentManager.createAndStartRun({
+						title: `Browser: ${parsed.arg.slice(0, 36)}`,
+						goal: `Run browser_check on ${parsed.arg} and summarize findings.`,
+						mode: 'browser',
+					});
+					await pushReply(`Started \`/browser\` verification run **${run.id}** (requires approval in Agents view).`);
+					return true;
+				}
+				case 'schedule': {
+					if (!parsed.arg) {
+						await pushReply('Usage: `/schedule <task>` (enable `ember-ai.scheduler.enabled` in Settings first).');
+						return true;
+					}
+					const task = this.agentManager.scheduler.schedule(parsed.arg, 15, scheduledGoal => {
+						void this.agentManager.createAndStartRun({
+							title: `Scheduled: ${scheduledGoal.slice(0, 30)}`,
+							goal: scheduledGoal,
+							mode: 'plan',
+						});
+					});
+					await pushReply(`Scheduled recurring plan task **${task.id}** every 15m while IDE is open.`);
+					return true;
+				}
+				case 'learn': {
+					const lastUser = [...this.messages].reverse().find(m => m.role === 'user')?.content ?? parsed.arg;
+					if (!lastUser) {
+						await pushReply('Nothing to learn yet. Provide feedback or run `/learn <rule text>`.');
+						return true;
+					}
+					const ruleText = parsed.arg || lastUser;
+					const rulePath = await this.agentManager.createRule(`learned-${Date.now()}`, 'always_on', ruleText);
+					await pushReply(`Saved learned rule to \`${rulePath}\`.`);
+					return true;
+				}
+				case 'checkpoint': {
+					const root = this.agentManager.getWorkspaceRoot();
+					if (!root) {
+						await pushReply('Open a workspace folder before creating a checkpoint.');
+						return true;
+					}
+					const cpId = `manual-${Date.now()}`;
+					const activeFile = vscode.window.activeTextEditor?.document.uri.fsPath;
+					if (activeFile) {
+						await this.agentManager.checkpoints.backupFileBeforeEdit(root, cpId, activeFile);
+					} else {
+						await this.agentManager.checkpoints.initCheckpoint(root, cpId);
+					}
+					await pushReply(`Created checkpoint **${cpId}** under \`.ember/checkpoints/${cpId}/\`.`);
+					return true;
+				}
+				case 'rollback': {
+					if (!parsed.arg) {
+						await pushReply('Usage: `/rollback <runId>`');
+						return true;
+					}
+					const res = await this.agentManager.rollbackRun(parsed.arg);
+					await pushReply(`Rolled back **${parsed.arg}**: restored ${res.restoredFiles.length} file(s), removed ${res.removedFiles.length} file(s).`);
+					return true;
+				}
+				case 'grill-me': {
+					// Handle via model chat with clarifying-questions system prompt
+					const promptText = parsed.arg || 'Clarify requirements for my current task.';
+					this.messages = [...this.messages, { id: `u-${Date.now()}`, role: 'user', content: trimmed }];
+					this.sending = true;
+					await this.syncState();
+					const cts = new vscode.CancellationTokenSource();
+					this.activeRequestCts = cts;
+					try {
+						const ctx = this.buildContextSystemMessage(contextFlags);
+						const msgs: ChatMessageInput[] = [
+							{ role: 'system', content: 'Ask 3 to 5 concise, high-signal clarifying questions to resolve ambiguity before planning. Do NOT write code or propose edits yet.' },
+						];
+						if (ctx) {
+							msgs.push({ role: 'system', content: redactText(ctx).redacted });
+						}
+						msgs.push({ role: 'user', content: redactText(promptText).redacted });
+						const selectedModel = vscode.workspace.getConfiguration('ember-ai').get<string>('model', 'auto');
+						const res = await this.groqGateway.chatCompletion({ model: selectedModel, messages: msgs, feature: 'chat' }, cts.token);
+						this.messages = [
+							...this.messages,
+							{ id: `a-${Date.now()}`, role: 'assistant', content: res.content, model: res.model, latencyMs: res.latencyMs, tokensUsed: res.tokensUsed },
+						];
+					} finally {
+						cts.dispose();
+						this.activeRequestCts = undefined;
+						this.sending = false;
+						await this.onStateChanged();
+						await this.syncState();
+					}
+					return true;
+				}
+			}
+		} catch (err) {
+			await pushReply(`Command error: ${err instanceof Error ? err.message : String(err)}`);
+			return true;
+		}
+		return false;
+	}
+
 	private async handleSend(rawText: string, contextFlags: ContextFlags): Promise<void> {
 		const trimmed = rawText.trim();
 		if (!trimmed || this.sending) {
+			return;
+		}
+		if (await this.handleSlashCommand(trimmed, contextFlags)) {
 			return;
 		}
 		this.lastError = null;
@@ -579,11 +767,16 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 <body>
   <div class="header">
     <div class="header-row">
+      <select id="providerPicker" aria-label="AI Provider" style="max-width:105px;">
+        <option value="groq">Groq</option>
+        <option value="openrouter">OpenRouter</option>
+        <option value="custom">Custom</option>
+      </select>
       <select id="modelPicker" aria-label="Groq Model">
         <option value="auto">Auto (quota-aware)</option>
       </select>
-      <button id="refreshModelsBtn" class="btn btn-secondary" title="Refresh Groq Models">↻</button>
-      <button id="setKeyBtn" class="btn btn-secondary" title="Configure Groq API Key">Key</button>
+      <button id="refreshModelsBtn" class="btn btn-secondary" title="Refresh Models">↻</button>
+      <button id="setKeyBtn" class="btn btn-secondary" title="Configure API Key">Key</button>
     </div>
     <div class="quota-line">
       <span id="quotaText">Quota: --</span>
@@ -621,6 +814,7 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
       hasKey: false,
       models: [],
       selectedModel: 'auto',
+      selectedProvider: 'groq',
       quota: null,
       messages: [],
       sending: false,
@@ -630,6 +824,7 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
     };
 
     const el = {
+      providerPicker: document.getElementById('providerPicker'),
       modelPicker: document.getElementById('modelPicker'),
       refreshModelsBtn: document.getElementById('refreshModelsBtn'),
       setKeyBtn: document.getElementById('setKeyBtn'),
@@ -775,6 +970,7 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
     }
 
     function render() {
+      el.providerPicker.value = state.selectedProvider || 'groq';
       const currentVal = state.selectedModel || 'auto';
       el.modelPicker.innerHTML = '';
       const autoOpt = document.createElement('option');
@@ -826,11 +1022,14 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 
     function sendPrompt() {
       const text = el.promptInput.value.trim();
-      if (!text || state.sending || !state.hasKey) return;
+      if (!text || state.sending || (!state.hasKey && !text.startsWith('/'))) return;
       el.promptInput.value = '';
       vscode.postMessage({ type: 'send', text, context: state.context });
     }
 
+    el.providerPicker.addEventListener('change', () => {
+      vscode.postMessage({ type: 'selectProvider', provider: el.providerPicker.value });
+    });
     el.modelPicker.addEventListener('change', () => {
       vscode.postMessage({ type: 'selectModel', model: el.modelPicker.value });
     });
@@ -858,6 +1057,7 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
         state.hasKey = msg.hasKey;
         state.models = msg.models || [];
         state.selectedModel = msg.selectedModel || 'auto';
+        state.selectedProvider = msg.selectedProvider || 'groq';
         state.quota = msg.quota;
         state.messages = msg.messages || [];
         state.sending = Boolean(msg.sending);
