@@ -1,19 +1,39 @@
 # Ember IDE — Session Resume Log
 
 ## Status
-- **Current Milestone**: Milestone 5 Complete (Starting Milestone 6)
+- **Current Milestone**: Milestone 7 Complete (All MVP Milestones 0–7 Finished)
 - **Last Updated**: 2026-12-17
 
 ## Completed Milestones
-- **Milestone 0 — Fork and launch Code - OSS**: Completed (`PriyanshWaghela/vscode` fork, `upstream` remote, Node `24.22.3`, `pnpm@12.26.0`, VS 2022 Build Tools + Spectre, `compile-client` 0 errors, `scripts\code.bat` launch verified).
-- **Milestone 1 — Ember branding**: Branded `product.json` as **Ember IDE**, Open VSX gallery, `enableTelemetry: false`, Windows icons & Inno Setup metadata under `resources/win32/`, `build/lib/electron.ts`, `build/win32/code.iss`.
-- **Milestone 2 — Built-in Ember AI extension scaffold**: Created `extensions/ember-ai` and registered in `build/gulpfile.extensions.ts`.
-- **Milestone 3 — Groq engine + free-tier quota pool**: Implemented `SecretStorage` key management, `/models` 10-min cache, non-streaming `/chat/completions`, `globalStorageUri` daily quota ledger, 429 cooldown + 3-attempt fallback.
-- **Milestone 4 — Chat UI**: Implemented `EmberChatViewProvider` webview (`postMessage`, strict CSP, model picker, context chips, Stop button, answering model/latency/tokens/quota, Copy & Insert at cursor, no-key prompt, quota-exhausted banner).
+- **Milestone 0 — Fork and launch Code - OSS**:
+  - Forked `microsoft/vscode` to `https://github.com/PriyanshWaghela/vscode` (`origin`), added `upstream` (`microsoft/vscode`).
+  - Installed Node `v24.22.3`, `pnpm@12.26.0`, Python `3.12.10`, Inno Setup `6.7.3`, GitHub CLI `2.108.0`, Visual Studio 2022 Build Tools (`Desktop development with C++`, Spectre-mitigated libraries, C++ ATL).
+  - Ran `pnpm install` (20 native deps compiled), `pnpm run compile-client` (0 errors), `node build/lib/preLaunch.ts`, and `scripts\code.bat`.
+- **Milestone 1 — Ember branding**:
+  - Branded `product.json` as **Ember IDE**, Open VSX (`https://open-vsx.org/vscode/gallery`, `itemUrl: https://open-vsx.org/vscode/item`), `enableTelemetry: false`, separate `.ember-ide` data folder and `Ember.EmberIDE` AUMID.
+  - Updated `resources/win32/VisualElementsManifest.xml`, `build/lib/electron.ts`, `build/win32/code.iss`, and generated Ember icons/bitmaps in `resources/win32/`.
+- **Milestone 2 — Built-in Ember AI extension scaffold**:
+  - Created `extensions/ember-ai` and registered in `build/gulpfile.extensions.ts`.
+- **Milestone 3 — Groq engine + free-tier quota pool**:
+  - Implemented `SecretStorage` API key storage, `/models` 10-min cache, non-streaming `/chat/completions`, `globalStorageUri` daily quota ledger (8000 default budget + feature caps + per-model tracking), 429 cooldown + 3-attempt fallback, `chars/4` token fallback.
+- **Milestone 4 — Chat UI**:
+  - Implemented `EmberChatViewProvider` webview (`postMessage`, strict CSP, model picker, context chips, Stop button, answering model/latency/tokens/quota, Copy & Insert at cursor, no-key prompt, quota-exhausted banner).
 - **Milestone 5 — Inline autocomplete**:
-  - Implemented `extensions/ember-ai/src/autocomplete.ts` (`EmberInlineCompletionProvider`).
-  - Debounce 450ms (configurable), 2s per-file minimum interval, stale request cancellation (`CancellationTokenSource`), 5-min SHA-256 `prefix + suffix + model` cache, 1800/900 char window, `max_tokens: 128`, `temperature: 0.1`, raw insertion prompt + markdown fence stripping, quota gate.
-  - Verified `gulp compile-extension:ember-ai`, `node extensions/ember-ai/esbuild.mts`, and `scripts\code.bat` launch (`EMBER_PROCS=5`).
+  - Implemented `EmberInlineCompletionProvider` (450ms debounce, 2s per-file interval, stale request abort, 5-min SHA-256 cache, `max_tokens: 128`, `temperature: 0.1`, raw insertion prompt + fence stripping, quota gate, `AI: Complete at cursor` command).
+- **Milestone 6 — Windows installer**:
+  - Updated `build/gulpfile.vscode.ts` to skip `compileCopilotExtensionBuildTask` and brand dependency version strings as `Ember IDE`.
+  - Built `../VSCode-win32-x64` (`pnpm run gulp vscode-win32-x64-min`, 7.4 min) and `.build/win32-x64/user-setup/EmberIDESetup.exe` (`pnpm run gulp vscode-win32-x64-user-setup`, 5.58 min, `294,054,626` bytes).
+- **Milestone 7 — Verify and document**:
+  - Silently installed `EmberIDESetup.exe` (`INSTALL_EXIT=0`) to `%LOCALAPPDATA%\Programs\Ember IDE`.
+  - Verified installed `Ember IDE.exe` (`1.152.0`, commit `8dfd04e5`), `Welcome - Ember IDE` window, separate `%APPDATA%\Ember IDE` & `%USERPROFILE%\.ember-ide` folders, `ember-ide.ember-ai` and `vscode.git` activation in `exthost.log`, zero renderer errors, and Open VSX endpoint reachability (`HTTP 200`).
+  - Created `BUILD.md`, `RELEASE.md`, `LEGAL.md`, and updated `RESUME.md`.
 
-## Next Milestone
-- Milestone 6 — Windows product folder (`vscode-win32-x64`) and user-setup installer (`vscode-win32-x64-user-setup`)
+## Artifact Paths
+- Installer: `C:\Users\priya\Desktop\reverse engine\ember-ide\.build\win32-x64\user-setup\EmberIDESetup.exe` (`294,054,626` bytes)
+- Product folder: `C:\Users\priya\Desktop\reverse engine\VSCode-win32-x64\Ember IDE.exe`
+
+## Known Limitations
+- Unsigned Windows installer/executable (triggers SmartScreen warning until code-signed).
+- Non-streaming chat (`stream: false`).
+- Placeholder generated Ember icons in `resources/win32/`.
+- Live Groq key / chat / inline completion behavior and interactive terminal/Extensions UI flows should be exercised manually by the user with a free Groq API key.
