@@ -1,7 +1,7 @@
 # Ember IDE — Session Resume Log
 
 ## Status
-- **Current Milestone**: Ember Agents — Phase 0 Audit Complete (Starting Phase 1)
+- **Current Milestone**: Ember Agents — Phase 6 Complete (All Agent Phases 0–6 Finished)
 - **Last Updated**: 2026-12-17
 
 ## Completed Milestones
@@ -27,6 +27,11 @@
   - Silently installed `EmberIDESetup.exe` (`INSTALL_EXIT=0`) to `%LOCALAPPDATA%\Programs\Ember IDE`.
   - Verified installed `Ember IDE.exe` (`1.152.0`, commit `8dfd04e5`), `Welcome - Ember IDE` window, separate `%APPDATA%\Ember IDE` & `%USERPROFILE%\.ember-ide` folders, `ember-ide.ember-ai` and `vscode.git` activation in `exthost.log`, zero renderer errors, and Open VSX endpoint reachability (`HTTP 200`).
   - Created `BUILD.md`, `RELEASE.md`, `LEGAL.md`, and updated `RESUME.md`.
+- **Ember Agents (Phases 0–6)**:
+  - **Phase 0**: Audited extension core, security gaps, and build commands in `AGENT_STATUS.md`.
+  - **Phases 1–4**: Added `src/security/` (`redaction.ts`, `commandPolicy.ts`, `securityChecks.ts`), multi-provider routing (`groq`, `openrouter`, `custom`) in `groq.ts`, all 16 `src/agents/` modules (`agentManager`, `agentRuntime`, `agentQueue`, `subagents`, `skillLoader`, `ruleLoader`, `workflowLoader`, `artifactStore`, `toolRegistry`, `permissions`, `checkpointManager`, `slashCommands`, `scheduler`, `hooks`, `mcpClient`, `browserVerifier`), and 4 new Activity Bar views (`Agents`, `Skills`, `Artifacts`, `Security`) + slash commands in `Chat`.
+  - **Phase 5**: Added `extensions/ember-ai/src/test/agents.test.ts` (8 tests passing), fixed `AgentQueue` slot reservation bug, verified `compile-extension:ember-ai` (0 errors), `esbuild.mts`, and `scripts\code.bat` launch (`EMBER_DEV_PROCS=5`).
+  - **Phase 6**: Updated `AGENTS.md`, `AGENT_STATUS.md`, `RESUME.md`, and created `SKILLS.md`, `WORKFLOWS.md`, `SECURITY.md`.
 
 ## Artifact Paths
 - Installer: `C:\Users\priya\Desktop\reverse engine\ember-ide\.build\win32-x64\user-setup\EmberIDESetup.exe` (`294,054,626` bytes)

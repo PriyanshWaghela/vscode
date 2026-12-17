@@ -1,44 +1,40 @@
-# Ember Agents — Phase 0 Audit
+# Ember Agents — Status & Capabilities
 
-**Date**: 2026-12-17
-**Repository**: Branded Code - OSS fork (`PriyanshWaghela/vscode` / `ember-ide`, version `1.152.0`)
+**Updated**: 2026-12-17
 
-## 1. Core Extension State (`extensions/ember-ai`)
-- Present and compiling cleanly:
-  - `extensions/ember-ai/package.json`
-  - `extensions/ember-ai/tsconfig.json`
-  - `extensions/ember-ai/esbuild.mts`
-  - `extensions/ember-ai/src/extension.ts`
-  - `extensions/ember-ai/src/types.ts`
-  - `extensions/ember-ai/src/quota.ts` (`QuotaPool`, persisted to `context.globalStorageUri/quota-ledger.json`, 8000 default budget + feature caps)
-  - `extensions/ember-ai/src/groq.ts` (`GroqGateway`, `SecretStorage`, `/models` 10-min cache, 429 cooldown + 3-attempt fallback)
-  - `extensions/ember-ai/src/chatView.ts` (`EmberChatViewProvider`, `postMessage` + strict nonce CSP)
-  - `extensions/ember-ai/src/autocomplete.ts` (`EmberInlineCompletionProvider`, 450ms debounce, 5-min SHA-256 cache)
-- Registered in `build/gulpfile.extensions.ts` (`compilations`) and auto-packaged by `build/lib/extensions.ts`.
+## Implemented Modules (`extensions/ember-ai/src/agents/`)
+| Module | Responsibility | Status |
+| --- | --- | --- |
+| `agentManager.ts` | Orchestrates runs, skills/rules/workflows loading, approvals, checkpoints, lifecycle | Implemented |
+| `agentRuntime.ts` | Plan/Goal/Review/Verify/Skill/Workflow execution loop, caps, `plan.md`/`tasks.md`/`walkthrough.md` | Implemented |
+| `agentQueue.ts` | Concurrency-bounded run queue (`maxParallelAgents`, default 2) | Implemented & Tested |
+| `subagents.ts` | Named subagents (`planner`, `coder`, `reviewer`, `tester`, `security`, `browser`) | Implemented |
+| `skillLoader.ts` | `.ember/skills/*/SKILL.md` YAML frontmatter parser, enable/disable, relevance matching | Implemented & Tested |
+| `ruleLoader.ts` | `.ember/rules/*.md` and `AGENTS.md` parser (`always_on`, `model_decision`, `glob`, `manual`) | Implemented & Tested |
+| `workflowLoader.ts` | `.ember/workflows/*.md` ordered step parser + `{{workspace}}`, `{{file}}`, `{{selection}}` | Implemented & Tested |
+| `artifactStore.ts` | `.ember/artifacts/<runId>/` (`plan.md`, `tasks.md`, `walkthrough.md`, `diff.patch`, `test-report.md`, `security-report.md`, `tool-calls.json`) with secret redaction | Implemented & Tested |
+| `toolRegistry.ts` | 12 tools (`read_file`, `list_files`, `search_workspace`, `write_file`, `apply_patch`, `run_command`, `run_tests`, `create_artifact`, `update_task_list`, `run_security_checks`, `mcp_call`, `browser_check`) | Implemented & Tested |
+| `permissions.ts` | `review` / `auto` / `turbo` presets, `autoApplyWrites` guard, subagent approval enforcement | Implemented & Tested |
+| `checkpointManager.ts` | File snapshots under `.ember/checkpoints/<runId>/` + git stash ref, full rollback | Implemented & Tested |
+| `slashCommands.ts` | Parses `/plan`, `/goal`, `/grill-me`, `/review`, `/verify`, `/browser`, `/schedule`, `/learn`, `/skill`, `/checkpoint`, `/rollback` | Implemented & Tested |
+| `scheduler.ts` | Experimental IDE-open interval scheduler (`ember-ai.scheduler.enabled`, default `false`) | Implemented (Experimental) |
+| `hooks.ts` | Experimental `.ember/hooks.json` (`beforeRun`, `afterRun`, `beforeToolCall`, `afterToolCall`) | Implemented (Experimental) |
+| `mcpClient.ts` | Experimental `.ember/mcp.json` stdio JSON-RPC client with approval on every `mcp_call` | Implemented (Experimental) |
+| `browserVerifier.ts` | Experimental Chrome/Playwright MCP or external browser fallback + `browser-verification.md` | Implemented (Experimental) |
 
-## 2. Exact Compile & Bundle Commands
-- Typecheck & compile extension (`out/`):
-  - `pnpm run gulp compile-extension:ember-ai`
-- Production bundle (`dist/`):
-  - `node extensions/ember-ai/esbuild.mts`
-- Extension unit tests (Node 24 built-in `node:test` + `--experimental-strip-types`):
-  - `node --test --experimental-strip-types extensions/ember-ai/src/test/*.test.ts`
+## Activity Bar Views (`Ember AI`)
+1. `Chat` (`ember-ai.chatView`) — Multi-provider picker (`groq`, `openrouter`, `custom`), model picker, context chips, code actions, slash commands
+2. `Agents` (`ember-ai.agentsView`) — Create/start/pause/resume/stop/retry runs, approval prompts with diff preview, subagent tree, artifacts
+3. `Skills` (`ember-ai.skillsView`) — List/create/open/enable/disable/run `.ember/skills`
+4. `Artifacts` (`ember-ai.artifactsView`) — Browse runs/artifacts, accept/reject diffs, rollback checkpoints
+5. `Security` (`ember-ai.securityView`) — Permission preset controls & live 8-point security audit
 
-## 3. Existing Security & Provider Gaps Identified (to repair minimally in Phase 1)
-- **Security modules missing**: `redaction.ts`, `commandPolicy.ts`, workspace trust gating (`vscode.workspace.isTrusted`), and Security view (`ember-ai.securityView`) were not yet implemented.
-- **Multi-provider support**: Only Groq (`https://api.groq.com/openai/v1`) is currently implemented; OpenRouter (`https://openrouter.ai/api/v1`) and Custom OpenAI-compatible endpoints need minimal routing support in `groq.ts` (preserving `SecretStorage` key storage and `QuotaPool` gating).
+## Compile & Test Commands
+- Compile extension: `pnpm run gulp compile-extension:ember-ai`
+- Bundle production dist: `node extensions/ember-ai/esbuild.mts`
+- Run extension unit tests: `node --test extensions/ember-ai/out/test/agents.test.js`
 
-## 4. Missing Agent Pieces
-- `extensions/ember-ai/src/agents/` (all 16 target modules):
-  - `agentManager.ts`, `agentRuntime.ts`, `agentQueue.ts`, `subagents.ts`
-  - `skillLoader.ts`, `ruleLoader.ts`, `workflowLoader.ts`, `artifactStore.ts`
-  - `toolRegistry.ts`, `permissions.ts`, `checkpointManager.ts`, `slashCommands.ts`
-  - `scheduler.ts`, `hooks.ts`, `mcpClient.ts`, `browserVerifier.ts`
-- Activity bar views: `Agents`, `Skills`, `Artifacts`, `Security` (in addition to `Chat`).
-- Commands & settings for skills, rules, workflows, rollback, permission presets, and agent caps.
-
-## 5. Advanced Features Feasibility (Zero Heavy Deps)
-- **Scheduler**: Feasible using Node timers + lightweight interval/cron expression evaluator (IDE-open only, disabled by default).
-- **Hooks**: Feasible using `.ember/hooks.json` with `commandPolicy` + approval gates.
-- **MCP Client**: Feasible using `node:child_process` JSON-RPC 2.0 stdio transport (`tools/list`, `tools/call` with approval).
-- **Browser Verification**: Feasible by calling configured MCP browser tools if present, else `vscode.env.openExternal` + manual verification artifact.
+## Known Limitations
+- Live LLM execution (`/goal` end-to-end against a remote API) requires a configured API key in `SecretStorage`; automated tests verify parsers, permissions, redaction, checkpoints/rollback, security checks, and queue concurrency offline.
+- Optional experimental features (`scheduler`, `hooks`, `mcpClient`, `browserVerifier`) have zero heavy external deps; `browserVerifier` falls back to external browser launch if no Playwright/Chrome MCP server is configured in `.ember/mcp.json`.
+- Note: `.build/win32-x64/user-setup/EmberIDESetup.exe` was built before the Ember Agents extension upgrade; re-run `vscode-win32-x64-min` and `vscode-win32-x64-user-setup` when ready to include Ember Agents in the standalone installer.
