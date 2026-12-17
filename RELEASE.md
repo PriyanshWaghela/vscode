@@ -4,7 +4,7 @@
 **Ember IDE** is a branded fork of **Code - OSS** (`microsoft/vscode`, MIT) with a built-in **Ember AI** extension (`extensions/ember-ai`) providing Groq BYOK chat, quota-aware model routing, and inline code autocomplete.
 
 ## Installer Artifact
-- **Windows x64 User Setup Installer**: `.build/win32-x64/user-setup/EmberIDESetup.exe` (`294,054,626` bytes / ~280.4 MB)
+- **Windows x64 User Setup Installer**: `.build/win32-x64/user-setup/EmberIDESetup.exe` (`294,097,012` bytes / ~280.47 MB, includes `ember-ai` `0.2.0` with Ember Agents)
 - **Portable / Unpacked Product Folder**: `../VSCode-win32-x64/Ember IDE.exe`
 
 ## Install Steps (Windows x64)
