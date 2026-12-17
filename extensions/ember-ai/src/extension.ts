@@ -4,13 +4,16 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as vscode from 'vscode';
+import { EmberInlineCompletionProvider } from './autocomplete';
 import { EmberChatViewProvider } from './chatView';
 import { GroqGateway } from './groq';
 import { QuotaPool } from './quota';
+import { AutocompleteState } from './types';
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
 	const quotaPool = new QuotaPool(context.globalStorageUri);
 	const groqGateway = new GroqGateway(context.secrets, quotaPool);
+	let autocompleteState: AutocompleteState = 'idle';
 
 	const statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
 	statusBarItem.command = 'ember-ai.openChat';
@@ -28,16 +31,32 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 			statusBarItem.text = `$(warning) Ember AI: 0/${snap.globalBudget} left`;
 			statusBarItem.tooltip = 'Local daily Groq quota reached — editor remains fully usable';
 		} else {
-			statusBarItem.text = `$(flame) Ember AI: ${snap.remainingDaily} left (${model})`;
-			statusBarItem.tooltip = `Model: ${model} | Daily used: ${snap.totalRequests}/${snap.globalBudget}`;
+			const acTag = autocompleteState !== 'idle' ? ` · ac:${autocompleteState}` : '';
+			statusBarItem.text = `$(flame) Ember AI: ${snap.remainingDaily} left (${model})${acTag}`;
+			statusBarItem.tooltip = `Model: ${model} | Daily used: ${snap.totalRequests}/${snap.globalBudget} | Autocomplete: ${autocompleteState}`;
 		}
 		statusBarItem.show();
 	};
 
 	const chatProvider = new EmberChatViewProvider(groqGateway, quotaPool, updateStatusBar);
+	const inlineProvider = new EmberInlineCompletionProvider(
+		groqGateway,
+		quotaPool,
+		async (nextState: AutocompleteState) => {
+			autocompleteState = nextState;
+			await updateStatusBar();
+			await chatProvider.refresh();
+		}
+	);
+	context.subscriptions.push(inlineProvider);
+
 	await updateStatusBar();
 
 	context.subscriptions.push(
+		vscode.languages.registerInlineCompletionItemProvider(
+			[{ scheme: 'file' }, { scheme: 'untitled' }],
+			inlineProvider
+		),
 		vscode.window.registerWebviewViewProvider('ember-ai.chatView', chatProvider, {
 			webviewOptions: { retainContextWhenHidden: true },
 		}),
@@ -56,6 +75,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 					{ location: vscode.ProgressLocation.Notification, title: 'Validating Groq API key...' },
 					() => groqGateway.validateAndSaveKey(key)
 				);
+				autocompleteState = 'idle';
 				await updateStatusBar();
 				await chatProvider.refresh();
 				vscode.window.showInformationMessage(`Groq API key saved (${models.length} active models loaded).`);
@@ -68,6 +88,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		}),
 		vscode.commands.registerCommand('ember-ai.clearKey', async () => {
 			await groqGateway.clearKey();
+			autocompleteState = 'idle';
 			await updateStatusBar();
 			await chatProvider.refresh();
 			vscode.window.showInformationMessage('Groq API key cleared from SecretStorage.');
@@ -88,6 +109,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 				return;
 			}
 			await quotaPool.resetLocal();
+			autocompleteState = 'idle';
 			await updateStatusBar();
 			await chatProvider.refresh();
 			vscode.window.showInformationMessage('Local daily quota counter reset.');
