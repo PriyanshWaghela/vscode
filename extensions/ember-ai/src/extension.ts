@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as vscode from 'vscode';
+import { EmberChatViewProvider } from './chatView';
 import { GroqGateway } from './groq';
 import { QuotaPool } from './quota';
 
@@ -33,23 +34,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		statusBarItem.show();
 	};
 
+	const chatProvider = new EmberChatViewProvider(groqGateway, quotaPool, updateStatusBar);
 	await updateStatusBar();
 
-	const chatProvider: vscode.WebviewViewProvider = {
-		resolveWebviewView(webviewView: vscode.WebviewView) {
-			webviewView.webview.options = { enableScripts: true };
-			webviewView.webview.html = `<!DOCTYPE html>
-<html lang="en">
-<body style="font-family: var(--vscode-font-family); color: var(--vscode-foreground); padding: 12px;">
-  <h3>Ember AI</h3>
-  <p>Groq engine &amp; quota pool active. Full Chat UI coming in Milestone 4.</p>
-</body>
-</html>`;
-		}
-	};
-
 	context.subscriptions.push(
-		vscode.window.registerWebviewViewProvider('ember-ai.chatView', chatProvider),
+		vscode.window.registerWebviewViewProvider('ember-ai.chatView', chatProvider, {
+			webviewOptions: { retainContextWhenHidden: true },
+		}),
 		vscode.commands.registerCommand('ember-ai.setKey', async () => {
 			const key = await vscode.window.showInputBox({
 				title: 'Ember AI: Set Groq API Key',
@@ -66,6 +57,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 					() => groqGateway.validateAndSaveKey(key)
 				);
 				await updateStatusBar();
+				await chatProvider.refresh();
 				vscode.window.showInformationMessage(`Groq API key saved (${models.length} active models loaded).`);
 				return true;
 			} catch (err) {
@@ -77,6 +69,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		vscode.commands.registerCommand('ember-ai.clearKey', async () => {
 			await groqGateway.clearKey();
 			await updateStatusBar();
+			await chatProvider.refresh();
 			vscode.window.showInformationMessage('Groq API key cleared from SecretStorage.');
 		}),
 		vscode.commands.registerCommand('ember-ai.openChat', async () => {
@@ -96,12 +89,23 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 			}
 			await quotaPool.resetLocal();
 			await updateStatusBar();
+			await chatProvider.refresh();
 			vscode.window.showInformationMessage('Local daily quota counter reset.');
 		}),
 		vscode.workspace.onDidChangeConfiguration(e => {
 			if (e.affectsConfiguration('ember-ai')) {
 				void updateStatusBar();
+				void chatProvider.refresh();
 			}
+		}),
+		vscode.window.onDidChangeActiveTextEditor(() => {
+			void chatProvider.refresh();
+		}),
+		vscode.window.onDidChangeTextEditorSelection(() => {
+			void chatProvider.refresh();
+		}),
+		vscode.languages.onDidChangeDiagnostics(() => {
+			void chatProvider.refresh();
 		})
 	);
 }
