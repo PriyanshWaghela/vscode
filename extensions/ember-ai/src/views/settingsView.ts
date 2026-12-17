@@ -9,6 +9,7 @@ import { AgentManager } from '../agents/agentManager';
 import { GroqGateway } from '../groq';
 import { QuotaPool } from '../quota';
 import { GroqModel, ProviderId } from '../types';
+import { EMBER_BASE_CSS, EMBER_FLAME_SVG } from './uiTheme';
 
 type InboundMsg =
 	| { type: 'ready' }
@@ -191,129 +192,119 @@ export class EmberSettingsViewProvider implements vscode.WebviewViewProvider {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ember AI Settings</title>
   <style nonce="${nonce}">
-    * { box-sizing: border-box; }
-    body { margin: 0; padding: 10px; font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); background: var(--vscode-sideBar-background); display: flex; flex-direction: column; gap: 10px; }
-    .card { border: 1px solid var(--vscode-panel-border); border-radius: 6px; padding: 9px; background: var(--vscode-editor-background); display: flex; flex-direction: column; gap: 7px; }
-    .row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-    label { font-size: 11px; color: var(--vscode-descriptionForeground); display: flex; flex-direction: column; gap: 3px; }
-    label.inline { flex-direction: row; align-items: center; justify-content: space-between; font-size: 12px; color: var(--vscode-foreground); }
-    input, select, textarea, button { font-family: inherit; font-size: inherit; }
-    input[type="text"], input[type="password"], input[type="number"], select, textarea {
-      background: var(--vscode-input-background);
-      color: var(--vscode-input-foreground);
-      border: 1px solid var(--vscode-input-border);
-      border-radius: 3px;
-      padding: 4px 6px;
-      width: 100%;
-    }
-    textarea { resize: vertical; min-height: 44px; }
-    .btn { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: none; border-radius: 3px; padding: 5px 9px; cursor: pointer; font-size: 11.5px; }
-    .btn:hover { background: var(--vscode-button-hoverBackground); }
-    .btn-sec { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
-    .btn-danger { background: var(--vscode-inputValidation-errorBackground); color: var(--vscode-errorForeground); border: 1px solid var(--vscode-inputValidation-errorBorder); }
-    .badge { padding: 1px 6px; border-radius: 10px; font-size: 10.5px; font-weight: 600; }
-    .badge-ok { background: #14532d; color: #86efac; }
-    .badge-warn { background: #78350f; color: #fde68a; }
-    .status { padding: 6px 8px; border-radius: 4px; font-size: 11.5px; }
-    .status-ok { background: rgba(34, 197, 94, 0.14); border: 1px solid rgba(34, 197, 94, 0.4); }
-    .status-err { background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); color: var(--vscode-errorForeground); }
-    .meta { font-size: 11px; color: var(--vscode-descriptionForeground); }
+    ${EMBER_BASE_CSS}
+    .status-toast { padding: 8px 10px; border-radius: 8px; font-size: 11.5px; }
+    .status-ok { background: var(--ember-ok-soft); border: 1px solid rgba(34, 197, 94, 0.38); color: #86efac; }
+    .status-err { background: var(--ember-err-soft); border: 1px solid rgba(239, 68, 68, 0.38); color: #fca5a5; }
   </style>
 </head>
 <body>
-  <div id="statusBox" style="display:none;"></div>
+  <div class="ember-topbar">
+    <div class="ember-brand">${EMBER_FLAME_SVG}<span>AI Settings</span></div>
+    <span id="keyBadge" class="ember-badge ember-badge-warn">Not Set</span>
+  </div>
 
-  <div class="card">
-    <div class="row">
-      <strong>Provider &amp; API Key</strong>
-      <span id="keyBadge" class="badge badge-warn">Not Set</span>
+  <div class="ember-page">
+    <div id="statusBox" style="display:none;"></div>
+
+    <div class="ember-card ember-card-accent">
+      <div class="ember-card-title"><span>Provider &amp; Authentication</span></div>
+      <label class="ember-field">Provider
+        <select id="providerSel">
+          <option value="groq">Groq (api.groq.com)</option>
+          <option value="openrouter">OpenRouter (openrouter.ai)</option>
+          <option value="custom">Custom OpenAI-Compatible</option>
+        </select>
+      </label>
+      <div id="customEndpointRow" style="display:none;">
+        <label class="ember-field">Custom Endpoint Base URL (ending with /v1)
+          <div class="ember-row-tight">
+            <input id="customEndpointInput" type="text" placeholder="https://example.com/v1" style="flex:1;" />
+            <button id="saveEndpointBtn" class="ember-btn ember-btn-sec ember-btn-sm" type="button">Save</button>
+          </div>
+        </label>
+      </div>
+      <label class="ember-field">API Key (Encrypted in SecretStorage)
+        <input id="apiKeyInput" type="password" placeholder="Paste API key (e.g. gsk_...)" />
+      </label>
+      <div class="ember-row-tight">
+        <button id="saveKeyBtn" class="ember-btn" type="button">Save &amp; Validate Key</button>
+        <button id="clearKeyBtn" class="ember-btn ember-btn-danger" type="button">Clear Key</button>
+      </div>
     </div>
-    <label>Provider
-      <select id="providerSel">
-        <option value="groq">Groq (api.groq.com)</option>
-        <option value="openrouter">OpenRouter (openrouter.ai)</option>
-        <option value="custom">Custom OpenAI-Compatible</option>
-      </select>
-    </label>
-    <div id="customEndpointRow" style="display:none;">
-      <label>Custom Endpoint Base URL (ending with /v1)
-        <div class="row">
-          <input id="customEndpointInput" type="text" placeholder="https://example.com/v1" />
-          <button id="saveEndpointBtn" class="btn btn-sec" type="button">Save</button>
+
+    <div class="ember-card">
+      <div class="ember-card-title"><span>Model Routing &amp; Quota</span></div>
+      <label class="ember-field">Active Model
+        <div class="ember-row-tight">
+          <select id="modelSel" style="flex:1;">
+            <option value="auto">Auto (quota-aware)</option>
+          </select>
+          <button id="refreshModelsBtn" class="ember-btn ember-btn-sec ember-btn-sm" type="button">↻</button>
         </div>
       </label>
-    </div>
-    <label>API Key (SecretStorage)
-      <input id="apiKeyInput" type="password" placeholder="Paste API key (e.g. gsk_...)" />
-    </label>
-    <div class="row">
-      <button id="saveKeyBtn" class="btn" type="button">Save &amp; Validate Key</button>
-      <button id="clearKeyBtn" class="btn btn-danger" type="button">Clear Key</button>
-    </div>
-  </div>
-
-  <div class="card">
-    <strong>Model &amp; Quota</strong>
-    <label>Active Model
-      <div class="row">
-        <select id="modelSel">
-          <option value="auto">Auto (quota-aware)</option>
-        </select>
-        <button id="refreshModelsBtn" class="btn btn-sec" type="button">↻</button>
+      <div class="ember-progress"><div id="quotaProgressBar" class="ember-progress-bar" style="width:100%;"></div></div>
+      <div class="ember-row">
+        <span id="quotaInfo" class="ember-meta">Daily quota: --</span>
+        <button id="resetQuotaBtn" class="ember-btn ember-btn-sec ember-btn-sm" type="button">Local Reset</button>
       </div>
-    </label>
-    <div class="row meta">
-      <span id="quotaInfo">Daily quota: --</span>
-      <button id="resetQuotaBtn" class="btn btn-sec" type="button">Local Reset</button>
-    </div>
-    <div class="grid2">
-      <label>Daily Budget
-        <input id="dailyBudgetInput" type="number" min="1" />
+      <div class="ember-grid2">
+        <label class="ember-field">Daily Budget
+          <input id="dailyBudgetInput" type="number" min="1" />
+        </label>
+        <label class="ember-field">Autocomplete Debounce (ms)
+          <input id="debounceInput" type="number" min="100" max="3000" />
+        </label>
+      </div>
+      <label class="ember-row">
+        <span class="ember-meta">Inline Code Autocomplete</span>
+        <span class="ember-switch">
+          <input id="autocompleteChk" type="checkbox" />
+          <span class="ember-switch-track"></span>
+        </span>
       </label>
-      <label>Autocomplete Debounce (ms)
-        <input id="debounceInput" type="number" min="100" max="3000" />
-      </label>
     </div>
-    <label class="inline">
-      <span>Inline Autocomplete Enabled</span>
-      <input id="autocompleteChk" type="checkbox" />
-    </label>
-  </div>
 
-  <div class="card">
-    <strong>Agent Permissions &amp; Caps</strong>
-    <label>Permission Preset
-      <select id="presetSel">
-        <option value="review">review (approve all writes &amp; commands)</option>
-        <option value="auto">auto (reads automatic; writes &amp; commands approved)</option>
-        <option value="turbo">turbo (optional auto-writes; dangerous commands blocked)</option>
-      </select>
-    </label>
-    <label class="inline">
-      <span>autoApplyWrites (turbo only)</span>
-      <input id="autoApplyChk" type="checkbox" />
-    </label>
-    <div class="grid2">
-      <label>Max Requests / Run <input id="maxReqInput" type="number" min="1" /></label>
-      <label>Max Steps / Run <input id="maxStepsInput" type="number" min="1" /></label>
-      <label>Max Tokens / Run <input id="maxTokensInput" type="number" min="500" /></label>
-      <label>Max Minutes / Run <input id="maxMinInput" type="number" min="1" /></label>
+    <div class="ember-card">
+      <div class="ember-card-title"><span>Agent Guardrails &amp; Caps</span></div>
+      <label class="ember-field">Permission Preset
+        <select id="presetSel">
+          <option value="review">review (approve all writes &amp; commands)</option>
+          <option value="auto">auto (reads automatic; writes &amp; commands approved)</option>
+          <option value="turbo">turbo (optional auto-writes; dangerous commands blocked)</option>
+        </select>
+      </label>
+      <label class="ember-row">
+        <span class="ember-meta">autoApplyWrites (turbo only)</span>
+        <span class="ember-switch">
+          <input id="autoApplyChk" type="checkbox" />
+          <span class="ember-switch-track"></span>
+        </span>
+      </label>
+      <div class="ember-grid2">
+        <label class="ember-field">Max Requests / Run <input id="maxReqInput" type="number" min="1" /></label>
+        <label class="ember-field">Max Steps / Run <input id="maxStepsInput" type="number" min="1" /></label>
+        <label class="ember-field">Max Tokens / Run <input id="maxTokensInput" type="number" min="500" /></label>
+        <label class="ember-field">Max Minutes / Run <input id="maxMinInput" type="number" min="1" /></label>
+      </div>
+      <label class="ember-field">Max Parallel Agents (1–4)
+        <input id="maxParallelInput" type="number" min="1" max="4" />
+      </label>
+      <label class="ember-field">Allowed Command Prefixes (one per line)
+        <textarea id="allowedCmdsInput" placeholder="npm test&#10;pnpm run typecheck"></textarea>
+      </label>
+      <label class="ember-field">Blocked Command Patterns (one per line)
+        <textarea id="blockedCmdsInput" placeholder="git push --force"></textarea>
+      </label>
+      <label class="ember-row">
+        <span class="ember-meta">Experimental Scheduler (IDE-open only)</span>
+        <span class="ember-switch">
+          <input id="schedulerChk" type="checkbox" />
+          <span class="ember-switch-track"></span>
+        </span>
+      </label>
+      <button id="saveSettingsBtn" class="ember-btn" type="button">Save AI Settings</button>
     </div>
-    <label>Max Parallel Agents (1–4)
-      <input id="maxParallelInput" type="number" min="1" max="4" />
-    </label>
-    <label>Allowed Command Prefixes (one per line)
-      <textarea id="allowedCmdsInput" placeholder="npm test&#10;pnpm run typecheck"></textarea>
-    </label>
-    <label>Blocked Command Patterns (one per line)
-      <textarea id="blockedCmdsInput" placeholder="git push --force"></textarea>
-    </label>
-    <label class="inline">
-      <span>Experimental Scheduler (IDE-open only)</span>
-      <input id="schedulerChk" type="checkbox" />
-    </label>
-    <button id="saveSettingsBtn" class="btn" type="button">Save AI Settings</button>
   </div>
 
   <script nonce="${nonce}">
@@ -330,6 +321,7 @@ export class EmberSettingsViewProvider implements vscode.WebviewViewProvider {
       clearKeyBtn: document.getElementById('clearKeyBtn'),
       modelSel: document.getElementById('modelSel'),
       refreshModelsBtn: document.getElementById('refreshModelsBtn'),
+      quotaProgressBar: document.getElementById('quotaProgressBar'),
       quotaInfo: document.getElementById('quotaInfo'),
       resetQuotaBtn: document.getElementById('resetQuotaBtn'),
       dailyBudgetInput: document.getElementById('dailyBudgetInput'),
@@ -393,7 +385,7 @@ export class EmberSettingsViewProvider implements vscode.WebviewViewProvider {
 
       if (s.statusMessage) {
         el.statusBox.style.display = 'block';
-        el.statusBox.className = 'status ' + (s.statusMessage.kind === 'err' ? 'status-err' : 'status-ok');
+        el.statusBox.className = 'status-toast ' + (s.statusMessage.kind === 'err' ? 'status-err' : 'status-ok');
         el.statusBox.textContent = s.statusMessage.text;
       } else {
         el.statusBox.style.display = 'none';
@@ -404,7 +396,7 @@ export class EmberSettingsViewProvider implements vscode.WebviewViewProvider {
       el.customEndpointInput.value = s.customEndpoint || '';
 
       el.keyBadge.textContent = s.hasKey ? 'Key Saved' : 'Not Set';
-      el.keyBadge.className = 'badge ' + (s.hasKey ? 'badge-ok' : 'badge-warn');
+      el.keyBadge.className = 'ember-badge ' + (s.hasKey ? 'ember-badge-ok' : 'ember-badge-warn');
       el.clearKeyBtn.disabled = !s.hasKey;
 
       const prevModel = s.selectedModel || 'auto';
@@ -425,6 +417,8 @@ export class EmberSettingsViewProvider implements vscode.WebviewViewProvider {
 
       if (s.quota) {
         el.quotaInfo.textContent = 'Remaining: ' + s.quota.remainingDaily + ' / ' + s.quota.globalBudget;
+        const pct = Math.max(0, Math.min(100, Math.round((s.quota.remainingDaily / Math.max(1, s.quota.globalBudget)) * 100)));
+        el.quotaProgressBar.style.width = pct + '%';
       }
       el.dailyBudgetInput.value = String(s.dailyBudget ?? 8000);
       el.debounceInput.value = String(s.debounceMs ?? 450);

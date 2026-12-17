@@ -7,6 +7,7 @@ import * as crypto from 'node:crypto';
 import * as vscode from 'vscode';
 import { AgentManager } from '../agents/agentManager';
 import { AgentRunMode } from '../agents/agentTypes';
+import { EMBER_BASE_CSS, EMBER_FLAME_SVG } from './uiTheme';
 
 type InboundMsg =
 	| { type: 'ready' }
@@ -104,46 +105,58 @@ export class EmberAgentsViewProvider implements vscode.WebviewViewProvider {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ember Agents</title>
   <style nonce="${nonce}">
-    * { box-sizing: border-box; }
-    body { margin: 0; padding: 10px; font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); background: var(--vscode-sideBar-background); display: flex; flex-direction: column; gap: 10px; }
-    .card { border: 1px solid var(--vscode-panel-border); border-radius: 6px; padding: 8px; background: var(--vscode-editor-background); display: flex; flex-direction: column; gap: 6px; }
-    .row { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
-    input, select, textarea, button { font-family: inherit; font-size: inherit; }
-    input, select, textarea { background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border); border-radius: 3px; padding: 4px 6px; width: 100%; }
-    textarea { resize: vertical; min-height: 48px; }
-    .btn { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: none; border-radius: 3px; padding: 4px 8px; cursor: pointer; font-size: 11.5px; }
-    .btn-sec { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
-    .btn-danger { background: var(--vscode-inputValidation-errorBackground); color: var(--vscode-errorForeground); border: 1px solid var(--vscode-inputValidation-errorBorder); }
-    .badge { padding: 1px 6px; border-radius: 10px; font-size: 10.5px; font-weight: 600; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
-    .status-waiting_approval { background: #78350f; color: #fde68a; }
-    .status-running { background: #14532d; color: #86efac; }
-    .status-failed { background: #7f1d1d; color: #fca5a5; }
-    .meta { font-size: 11px; color: var(--vscode-descriptionForeground); }
-    .diff { background: var(--vscode-sideBar-background); border: 1px solid var(--vscode-panel-border); padding: 6px; max-height: 160px; overflow: auto; font-family: var(--vscode-editor-font-family); font-size: 11px; white-space: pre; }
-    .subtree { border-left: 2px solid var(--vscode-panel-border); padding-left: 8px; margin-top: 4px; display: flex; flex-direction: column; gap: 3px; font-size: 11px; }
-    .link { background: none; border: none; color: var(--vscode-textLink-foreground); padding: 0; cursor: pointer; font-size: 11px; text-decoration: underline; }
+    ${EMBER_BASE_CSS}
+    .subtree {
+      border-left: 2px solid var(--ember-accent-border);
+      padding-left: 9px;
+      margin-top: 2px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 11px;
+    }
+    .artifact-chip {
+      border: 1px solid var(--ember-border);
+      background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
+      color: var(--vscode-textLink-foreground);
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-size: 10.5px;
+      cursor: pointer;
+    }
+    .artifact-chip:hover {
+      border-color: var(--ember-accent-border);
+      background: var(--ember-accent-soft);
+    }
   </style>
 </head>
 <body>
-  <div class="card">
-    <strong>New Agent Run</strong>
-    <input id="runTitle" placeholder="Run title (e.g. Fix parser bug)" />
-    <select id="runMode">
-      <option value="goal">/goal — Execute with tools &amp; approvals</option>
-      <option value="plan">/plan — Plan only (no edits)</option>
-      <option value="review">/review — Reviewer subagent (no edits)</option>
-      <option value="verify">/verify — Security &amp; verification</option>
-    </select>
-    <textarea id="runGoal" placeholder="Describe the task for the agent..."></textarea>
-    <button id="startBtn" class="btn" type="button">Start Agent Run</button>
-    <div id="capsInfo" class="meta"></div>
+  <div class="ember-topbar">
+    <div class="ember-brand">${EMBER_FLAME_SVG}<span>Agents &amp; Subagents</span></div>
+    <span id="capsBadge" class="ember-badge ember-badge-accent">0 active</span>
   </div>
+  <div class="ember-page">
+    <div class="ember-card ember-card-accent">
+      <div class="ember-card-title"><span>Launch Agent Run</span></div>
+      <input id="runTitle" type="text" placeholder="Task title (e.g. Fix parser edge case)" />
+      <select id="runMode">
+        <option value="goal">/goal — Autonomous execute with tools &amp; diff approvals</option>
+        <option value="plan">/plan — Architecture plan (plan.md &amp; tasks.md)</option>
+        <option value="review">/review — Read-only reviewer subagent</option>
+        <option value="verify">/verify — Security &amp; verification audit</option>
+      </select>
+      <textarea id="runGoal" placeholder="Describe the goal or change request..."></textarea>
+      <button id="startBtn" class="ember-btn" type="button">Launch Agent</button>
+      <div id="capsInfo" class="ember-meta"></div>
+    </div>
 
-  <div id="runsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+    <div id="runsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+  </div>
 
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
     const el = {
+      capsBadge: document.getElementById('capsBadge'),
       title: document.getElementById('runTitle'),
       mode: document.getElementById('runMode'),
       goal: document.getElementById('runGoal'),
@@ -151,6 +164,20 @@ export class EmberAgentsViewProvider implements vscode.WebviewViewProvider {
       capsInfo: document.getElementById('capsInfo'),
       runsList: document.getElementById('runsList'),
     };
+
+    function renderDiff(text) {
+      const box = document.createElement('div');
+      box.className = 'ember-diff';
+      for (const line of (text || '').split(/\\r?\\n/).slice(0, 140)) {
+        const s = document.createElement('span');
+        s.textContent = line || ' ';
+        if (line.startsWith('+') && !line.startsWith('+++')) s.className = 'ember-diff-add';
+        else if (line.startsWith('-') && !line.startsWith('---')) s.className = 'ember-diff-del';
+        else if (line.startsWith('@@')) s.className = 'ember-diff-hunk';
+        box.appendChild(s);
+      }
+      return box;
+    }
 
     el.startBtn.addEventListener('click', () => {
       const goal = el.goal.value.trim();
@@ -161,101 +188,117 @@ export class EmberAgentsViewProvider implements vscode.WebviewViewProvider {
     });
 
     function render(state) {
+      el.capsBadge.textContent = (state.activeQueue || 0) + ' active';
       if (state.caps) {
-        el.capsInfo.textContent = 'Caps: ' + state.caps.maxRequestsPerRun + ' req · ' + state.caps.maxStepsPerRun + ' steps · ' + state.caps.maxTokensPerRun + ' tok · ' + state.caps.maxMinutesPerRun + 'm · max parallel ' + state.caps.maxParallelAgents + ' (active ' + state.activeQueue + ')';
+        el.capsInfo.textContent = 'Caps: ' + state.caps.maxRequestsPerRun + ' req · ' + state.caps.maxStepsPerRun + ' steps · ' + state.caps.maxTokensPerRun + ' tok · ' + state.caps.maxMinutesPerRun + 'm · max ' + state.caps.maxParallelAgents + ' parallel';
       }
       el.runsList.innerHTML = '';
       const runs = state.runs || [];
       if (runs.length === 0) {
         const empty = document.createElement('div');
-        empty.className = 'meta';
-        empty.textContent = 'No agent runs yet. Start a run above or use /plan or /goal in Chat.';
+        empty.className = 'ember-card ember-meta';
+        empty.textContent = 'No agent runs yet. Launch above or switch Agent Studio to Agent mode.';
         el.runsList.appendChild(empty);
         return;
       }
 
       for (const r of runs) {
         const card = document.createElement('div');
-        card.className = 'card';
+        card.className = 'ember-card' + (r.status === 'running' || r.status === 'waiting_approval' ? ' ember-card-accent' : '');
 
         const top = document.createElement('div');
-        top.className = 'row';
+        top.className = 'ember-row';
+        const left = document.createElement('div');
+        left.className = 'ember-row-tight';
+        if (r.status === 'running') {
+          const p = document.createElement('span');
+          p.className = 'ember-pulse';
+          left.appendChild(p);
+        }
         const title = document.createElement('strong');
         title.textContent = r.title;
+        left.appendChild(title);
+
         const badge = document.createElement('span');
-        badge.className = 'badge status-' + r.status;
-        badge.textContent = r.status;
-        top.append(title, badge);
+        badge.className = 'ember-badge status-' + r.status;
+        badge.textContent = r.status.replace('_', ' ');
+        top.append(left, badge);
+
+        const maxSteps = (state.caps && state.caps.maxStepsPerRun) || 20;
+        const pct = Math.min(100, Math.round(((r.stepsUsed || 0) / Math.max(1, maxSteps)) * 100));
+        const prog = document.createElement('div');
+        prog.className = 'ember-progress';
+        const bar = document.createElement('div');
+        bar.className = 'ember-progress-bar';
+        bar.style.width = pct + '%';
+        prog.appendChild(bar);
 
         const stepEl = document.createElement('div');
-        stepEl.className = 'meta';
+        stepEl.className = 'ember-meta';
         const elapsedSec = Math.round(((r.finishedAt ? r.elapsedMs : (Date.now() - r.createdAt)) || 0) / 1000);
         stepEl.textContent = r.currentStep + ' · ' + r.provider + '/' + r.model + ' · ' + r.requestsUsed + ' req · ' + r.tokensUsed + ' tok · ' + elapsedSec + 's';
 
         const controls = document.createElement('div');
-        controls.className = 'row';
+        controls.className = 'ember-row-tight';
         if (r.status === 'running') {
           const b = document.createElement('button');
-          b.className = 'btn btn-sec';
+          b.className = 'ember-btn ember-btn-sec ember-btn-sm';
           b.textContent = 'Pause';
-          b.onclick = () => vscode.postMessage({ type: 'pause', runId: r.id });
+          b.addEventListener('click', () => vscode.postMessage({ type: 'pause', runId: r.id }));
           controls.appendChild(b);
         }
         if (r.status === 'paused') {
           const b = document.createElement('button');
-          b.className = 'btn';
+          b.className = 'ember-btn ember-btn-sm';
           b.textContent = 'Resume';
-          b.onclick = () => vscode.postMessage({ type: 'resume', runId: r.id });
+          b.addEventListener('click', () => vscode.postMessage({ type: 'resume', runId: r.id }));
           controls.appendChild(b);
         }
         if (r.status === 'running' || r.status === 'paused' || r.status === 'waiting_approval' || r.status === 'queued') {
           const b = document.createElement('button');
-          b.className = 'btn btn-danger';
+          b.className = 'ember-btn ember-btn-danger ember-btn-sm';
           b.textContent = 'Stop';
-          b.onclick = () => vscode.postMessage({ type: 'stop', runId: r.id });
+          b.addEventListener('click', () => vscode.postMessage({ type: 'stop', runId: r.id }));
           controls.appendChild(b);
         }
         if (r.status === 'done' || r.status === 'failed' || r.status === 'cancelled') {
           const b = document.createElement('button');
-          b.className = 'btn btn-sec';
+          b.className = 'ember-btn ember-btn-sec ember-btn-sm';
           b.textContent = 'Retry';
-          b.onclick = () => vscode.postMessage({ type: 'retry', runId: r.id });
+          b.addEventListener('click', () => vscode.postMessage({ type: 'retry', runId: r.id }));
           controls.appendChild(b);
         }
 
-        card.append(top, stepEl, controls);
+        card.append(top, prog, stepEl, controls);
 
         if (r.pendingApproval) {
           const ap = document.createElement('div');
-          ap.className = 'card';
+          ap.className = 'ember-card ember-card-accent';
           const apTitle = document.createElement('strong');
           apTitle.textContent = 'Approval Required: ' + r.pendingApproval.title;
           const apDetail = document.createElement('div');
-          apDetail.className = 'meta';
-          apDetail.textContent = r.pendingApproval.detail;
+          apDetail.className = 'ember-meta';
+          apDetail.textContent = r.pendingApproval.description || r.pendingApproval.detail || '';
           ap.append(apTitle, apDetail);
           if (r.pendingApproval.diffPreview) {
-            const diff = document.createElement('div');
-            diff.className = 'diff';
-            diff.textContent = r.pendingApproval.diffPreview;
-            ap.appendChild(diff);
+            ap.appendChild(renderDiff(r.pendingApproval.diffPreview));
           }
           if (r.pendingApproval.command) {
             const cmd = document.createElement('div');
-            cmd.className = 'diff';
+            cmd.className = 'ember-diff';
             cmd.textContent = '$ ' + r.pendingApproval.command;
             ap.appendChild(cmd);
           }
           const btns = document.createElement('div');
-          btns.className = 'row';
+          btns.className = 'ember-row-tight';
           const accept = document.createElement('button');
-          accept.className = 'btn';
-          accept.textContent = 'Accept';
-          accept.onclick = () => vscode.postMessage({ type: 'approve', runId: r.id, approved: true });
+          accept.className = 'ember-btn ember-btn-ok ember-btn-sm';
+          accept.textContent = 'Accept & Apply';
+          accept.addEventListener('click', () => vscode.postMessage({ type: 'approve', runId: r.id, approved: true }));
           const reject = document.createElement('button');
-          reject.className = 'btn btn-danger';
+          reject.className = 'ember-btn ember-btn-danger ember-btn-sm';
           reject.textContent = 'Reject';
-          reject.onclick = () => vscode.postMessage({ type: 'approve', runId: r.id, approved: false });
+          reject.addEventListener('click', () => vscode.postMessage({ type: 'approve', runId: r.id, approved: false }));
           btns.append(accept, reject);
           ap.appendChild(btns);
           card.appendChild(ap);
@@ -265,11 +308,11 @@ export class EmberAgentsViewProvider implements vscode.WebviewViewProvider {
           const tree = document.createElement('div');
           tree.className = 'subtree';
           const hdr = document.createElement('strong');
-          hdr.textContent = 'Subagents:';
+          hdr.textContent = 'Subagents';
           tree.appendChild(hdr);
           for (const s of r.subagents) {
             const line = document.createElement('div');
-            line.textContent = '• [' + s.role + '] ' + s.status + ' (' + s.requestsUsed + ' req, ' + s.tokensUsed + ' tok) — ' + (s.summary || s.task).slice(0, 90);
+            line.textContent = '[' + s.role + '] ' + s.status + ' (' + s.requestsUsed + ' req, ' + s.tokensUsed + ' tok) — ' + (s.summary || s.task).slice(0, 90);
             tree.appendChild(line);
           }
           card.appendChild(tree);
@@ -277,12 +320,14 @@ export class EmberAgentsViewProvider implements vscode.WebviewViewProvider {
 
         if (r.artifacts && r.artifacts.length > 0) {
           const arts = document.createElement('div');
-          arts.className = 'row';
+          arts.className = 'ember-row-tight';
           for (const a of r.artifacts) {
+            const name = a.name || (typeof a === 'string' ? a.split(/[\\\\/]/).pop() : 'artifact');
+            const p = a.path || a;
             const link = document.createElement('button');
-            link.className = 'link';
-            link.textContent = a.name;
-            link.onclick = () => vscode.postMessage({ type: 'openArtifact', filePath: a.path });
+            link.className = 'artifact-chip';
+            link.textContent = name;
+            link.addEventListener('click', () => vscode.postMessage({ type: 'openArtifact', filePath: p }));
             arts.appendChild(link);
           }
           card.appendChild(arts);

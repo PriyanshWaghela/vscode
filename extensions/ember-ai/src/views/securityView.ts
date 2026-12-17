@@ -7,6 +7,7 @@ import * as crypto from 'node:crypto';
 import * as vscode from 'vscode';
 import { AgentManager } from '../agents/agentManager';
 import { runSecurityAudit } from '../security/securityChecks';
+import { EMBER_BASE_CSS, EMBER_FLAME_SVG } from './uiTheme';
 
 type InboundMsg =
 	| { type: 'ready' }
@@ -82,41 +83,41 @@ export class EmberSecurityViewProvider implements vscode.WebviewViewProvider {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ember Security</title>
   <style nonce="${nonce}">
-    * { box-sizing: border-box; }
-    body { margin: 0; padding: 10px; font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); background: var(--vscode-sideBar-background); display: flex; flex-direction: column; gap: 10px; }
-    .card { border: 1px solid var(--vscode-panel-border); border-radius: 6px; padding: 8px; background: var(--vscode-editor-background); display: flex; flex-direction: column; gap: 6px; }
-    .row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-    select, button { font-family: inherit; font-size: inherit; }
-    select { background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border: 1px solid var(--vscode-dropdown-border); padding: 4px 6px; border-radius: 3px; width: 100%; }
-    .btn { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: none; border-radius: 3px; padding: 4px 8px; cursor: pointer; font-size: 11.5px; }
-    .badge { padding: 1px 6px; border-radius: 10px; font-size: 10px; font-weight: 600; }
-    .sev-pass { background: #14532d; color: #86efac; }
-    .sev-warn { background: #78350f; color: #fde68a; }
-    .sev-fail { background: #7f1d1d; color: #fca5a5; }
-    .meta { font-size: 11px; color: var(--vscode-descriptionForeground); }
+    ${EMBER_BASE_CSS}
   </style>
 </head>
 <body>
-  <div class="card">
-    <strong>Agent Permissions &amp; Policy</strong>
-    <label class="meta" for="presetSel">Permission Preset</label>
-    <select id="presetSel">
-      <option value="review">review (default — approve all writes &amp; commands)</option>
-      <option value="auto">auto (safe reads automatic; writes &amp; commands approved)</option>
-      <option value="turbo">turbo (optional auto-writes; dangerous commands still blocked)</option>
-    </select>
-    <label class="row meta">
-      <span>autoApplyWrites (default false)</span>
-      <input id="autoApplyChk" type="checkbox" />
-    </label>
-    <button id="runAuditBtn" class="btn" type="button">Run Security Audit (/verify)</button>
+  <div class="ember-topbar">
+    <div class="ember-brand">${EMBER_FLAME_SVG}<span>Agent Security</span></div>
+    <span id="scoreBadge" class="ember-badge ember-badge-ok">0/0 passed</span>
   </div>
+  <div class="ember-page">
+    <div class="ember-card ember-card-accent">
+      <div class="ember-card-title"><span>Permissions &amp; Guardrails</span></div>
+      <label class="ember-field" for="presetSel">Permission Preset
+        <select id="presetSel">
+          <option value="review">review (default — approve all writes &amp; commands)</option>
+          <option value="auto">auto (safe reads automatic; writes &amp; commands approved)</option>
+          <option value="turbo">turbo (optional auto-writes; dangerous commands still blocked)</option>
+        </select>
+      </label>
+      <label class="ember-row">
+        <span class="ember-meta">autoApplyWrites (default false)</span>
+        <span class="ember-switch">
+          <input id="autoApplyChk" type="checkbox" />
+          <span class="ember-switch-track"></span>
+        </span>
+      </label>
+      <button id="runAuditBtn" class="ember-btn" type="button">Run Full Security Audit (/verify)</button>
+    </div>
 
-  <div id="checksBox" style="display:flex;flex-direction:column;gap:6px;"></div>
+    <div id="checksBox" style="display:flex;flex-direction:column;gap:7px;"></div>
+  </div>
 
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
     const el = {
+      scoreBadge: document.getElementById('scoreBadge'),
       presetSel: document.getElementById('presetSel'),
       autoApplyChk: document.getElementById('autoApplyChk'),
       runAuditBtn: document.getElementById('runAuditBtn'),
@@ -131,19 +132,24 @@ export class EmberSecurityViewProvider implements vscode.WebviewViewProvider {
       el.presetSel.value = state.input.permissionPreset || 'review';
       el.autoApplyChk.checked = Boolean(state.input.autoApplyWrites);
       el.checksBox.innerHTML = '';
-      for (const c of state.checks || []) {
+      const checks = state.checks || [];
+      const passed = checks.filter(c => c.severity === 'pass').length;
+      el.scoreBadge.textContent = passed + '/' + checks.length + ' passed';
+      el.scoreBadge.className = 'ember-badge ' + (passed === checks.length ? 'ember-badge-ok' : 'ember-badge-warn');
+
+      for (const c of checks) {
         const card = document.createElement('div');
-        card.className = 'card';
+        card.className = 'ember-card';
         const row = document.createElement('div');
-        row.className = 'row';
+        row.className = 'ember-row';
         const label = document.createElement('strong');
         label.textContent = c.label;
         const badge = document.createElement('span');
-        badge.className = 'badge sev-' + c.severity;
+        badge.className = 'ember-badge sev-' + c.severity;
         badge.textContent = c.severity.toUpperCase();
         row.append(label, badge);
         const detail = document.createElement('div');
-        detail.className = 'meta';
+        detail.className = 'ember-meta';
         detail.textContent = c.detail;
         card.append(row, detail);
         el.checksBox.appendChild(card);

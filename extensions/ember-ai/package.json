@@ -36,7 +36,7 @@
         {
           "type": "webview",
           "id": "ember-ai.chatView",
-          "name": "Chat"
+          "name": "Agent Studio"
         },
         {
           "type": "webview",
@@ -78,8 +78,9 @@
       },
       {
         "command": "ember-ai.openChat",
-        "title": "Open Chat",
-        "category": "Ember AI"
+        "title": "Open Agent Studio",
+        "category": "Ember AI",
+        "icon": "$(sparkle)"
       },
       {
         "command": "ember-ai.openAgents",
@@ -87,8 +88,44 @@
         "category": "Ember AI"
       },
       {
+        "command": "ember-ai.openSkills",
+        "title": "Open Skills Panel",
+        "category": "Ember AI"
+      },
+      {
+        "command": "ember-ai.openArtifacts",
+        "title": "Open Artifacts Panel",
+        "category": "Ember AI"
+      },
+      {
+        "command": "ember-ai.openSecurity",
+        "title": "Open Security Panel",
+        "category": "Ember AI"
+      },
+      {
         "command": "ember-ai.openSettings",
         "title": "Open AI Settings",
+        "category": "Ember AI"
+      },
+      {
+        "command": "ember-ai.runGoalPrompt",
+        "title": "Run Agent Goal...",
+        "category": "Ember AI",
+        "icon": "$(rocket)"
+      },
+      {
+        "command": "ember-ai.explainSelection",
+        "title": "Explain Selection",
+        "category": "Ember AI"
+      },
+      {
+        "command": "ember-ai.refactorSelection",
+        "title": "Refactor Selection with Agent",
+        "category": "Ember AI"
+      },
+      {
+        "command": "ember-ai.reviewActiveFile",
+        "title": "Review Active File",
         "category": "Ember AI"
       },
       {
@@ -125,6 +162,65 @@
         "command": "ember-ai.rollbackRun",
         "title": "Rollback Run Checkpoint",
         "category": "Ember AI"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "ember-ai.contextMenu",
+        "label": "Ember AI"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "ember-ai.openChat",
+          "group": "navigation@99"
+        }
+      ],
+      "editor/context": [
+        {
+          "submenu": "ember-ai.contextMenu",
+          "group": "navigation@50"
+        }
+      ],
+      "ember-ai.contextMenu": [
+        {
+          "command": "ember-ai.explainSelection",
+          "when": "editorHasSelection",
+          "group": "1_ai@1"
+        },
+        {
+          "command": "ember-ai.refactorSelection",
+          "when": "editorHasSelection",
+          "group": "1_ai@2"
+        },
+        {
+          "command": "ember-ai.reviewActiveFile",
+          "when": "editorTextFocus",
+          "group": "1_ai@3"
+        },
+        {
+          "command": "ember-ai.completeAtCursor",
+          "when": "editorTextFocus",
+          "group": "2_complete@1"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "ember-ai.openChat",
+        "key": "ctrl+alt+i",
+        "mac": "cmd+alt+i"
+      },
+      {
+        "command": "ember-ai.openChat",
+        "key": "ctrl+shift+l",
+        "mac": "cmd+shift+l"
+      },
+      {
+        "command": "ember-ai.runGoalPrompt",
+        "key": "ctrl+shift+i",
+        "mac": "cmd+shift+i"
       }
     ],
     "configuration": {

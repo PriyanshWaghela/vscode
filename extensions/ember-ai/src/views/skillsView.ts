@@ -7,6 +7,7 @@ import * as crypto from 'node:crypto';
 import * as vscode from 'vscode';
 import { AgentManager } from '../agents/agentManager';
 import { TriggerMode } from '../agents/agentTypes';
+import { EMBER_BASE_CSS, EMBER_FLAME_SVG } from './uiTheme';
 
 type InboundMsg =
 	| { type: 'ready' }
@@ -94,39 +95,36 @@ export class EmberSkillsViewProvider implements vscode.WebviewViewProvider {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ember Skills</title>
   <style nonce="${nonce}">
-    * { box-sizing: border-box; }
-    body { margin: 0; padding: 10px; font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); background: var(--vscode-sideBar-background); display: flex; flex-direction: column; gap: 10px; }
-    .card { border: 1px solid var(--vscode-panel-border); border-radius: 6px; padding: 8px; background: var(--vscode-editor-background); display: flex; flex-direction: column; gap: 6px; }
-    .row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-    input, select, textarea, button { font-family: inherit; font-size: inherit; }
-    input, select, textarea { background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border); border-radius: 3px; padding: 4px 6px; width: 100%; }
-    textarea { resize: vertical; min-height: 52px; }
-    .btn { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: none; border-radius: 3px; padding: 4px 8px; cursor: pointer; font-size: 11.5px; }
-    .btn-sec { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
-    .meta { font-size: 11px; color: var(--vscode-descriptionForeground); }
-    .badge { padding: 1px 6px; border-radius: 10px; font-size: 10.5px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+    ${EMBER_BASE_CSS}
   </style>
 </head>
 <body>
-  <div class="card">
-    <strong>Create Workspace Skill (.ember/skills)</strong>
-    <input id="skillName" placeholder="Skill name (e.g. code-review)" />
-    <input id="skillDesc" placeholder="Short description" />
-    <select id="skillTrigger">
-      <option value="manual">trigger: manual</option>
-      <option value="always_on">trigger: always_on</option>
-      <option value="model_decision">trigger: model_decision</option>
-      <option value="glob">trigger: glob</option>
-    </select>
-    <textarea id="skillBody" placeholder="Skill instructions in Markdown..."></textarea>
-    <button id="createBtn" class="btn" type="button">Create Skill</button>
+  <div class="ember-topbar">
+    <div class="ember-brand">${EMBER_FLAME_SVG}<span>Workspace Skills</span></div>
+    <span id="skillsCountBadge" class="ember-badge ember-badge-accent">0</span>
   </div>
+  <div class="ember-page">
+    <div class="ember-card ember-card-accent">
+      <div class="ember-card-title"><span>Create Skill (.ember/skills)</span></div>
+      <input id="skillName" type="text" placeholder="Skill name (e.g. code-review)" />
+      <input id="skillDesc" type="text" placeholder="Short description" />
+      <select id="skillTrigger">
+        <option value="manual">trigger: manual</option>
+        <option value="always_on">trigger: always_on</option>
+        <option value="model_decision">trigger: model_decision</option>
+        <option value="glob">trigger: glob</option>
+      </select>
+      <textarea id="skillBody" placeholder="Skill instructions in Markdown..."></textarea>
+      <button id="createBtn" class="ember-btn" type="button">Create Skill</button>
+    </div>
 
-  <div id="skillsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+    <div id="skillsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+  </div>
 
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
     const el = {
+      countBadge: document.getElementById('skillsCountBadge'),
       name: document.getElementById('skillName'),
       desc: document.getElementById('skillDesc'),
       trigger: document.getElementById('skillTrigger'),
@@ -151,49 +149,59 @@ export class EmberSkillsViewProvider implements vscode.WebviewViewProvider {
     });
 
     function render(skills) {
+      el.countBadge.textContent = String((skills || []).length);
       el.list.innerHTML = '';
       if (!skills || skills.length === 0) {
         const m = document.createElement('div');
-        m.className = 'meta';
+        m.className = 'ember-card ember-meta';
         m.textContent = 'No skills found under .ember/skills/*/SKILL.md.';
         el.list.appendChild(m);
         return;
       }
       for (const s of skills) {
         const card = document.createElement('div');
-        card.className = 'card';
+        card.className = 'ember-card';
         const top = document.createElement('div');
-        top.className = 'row';
+        top.className = 'ember-row';
         const name = document.createElement('strong');
         name.textContent = s.name;
+        const rightMeta = document.createElement('div');
+        rightMeta.className = 'ember-row-tight';
         const trig = document.createElement('span');
-        trig.className = 'badge';
+        trig.className = 'ember-badge ember-badge-accent';
         trig.textContent = s.trigger;
-        top.append(name, trig);
+
+        const sw = document.createElement('label');
+        sw.className = 'ember-switch';
+        const chk = document.createElement('input');
+        chk.type = 'checkbox';
+        chk.checked = Boolean(s.enabled);
+        chk.addEventListener('change', () => vscode.postMessage({ type: 'toggleSkill', skillId: s.id, enabled: chk.checked }));
+        const track = document.createElement('span');
+        track.className = 'ember-switch-track';
+        sw.append(chk, track);
+
+        rightMeta.append(trig, sw);
+        top.append(name, rightMeta);
 
         const desc = document.createElement('div');
-        desc.className = 'meta';
+        desc.className = 'ember-meta';
         desc.textContent = s.description || '(no description)';
 
         const actions = document.createElement('div');
-        actions.className = 'row';
+        actions.className = 'ember-row-tight';
         const openBtn = document.createElement('button');
-        openBtn.className = 'btn btn-sec';
-        openBtn.textContent = 'Open';
-        openBtn.onclick = () => vscode.postMessage({ type: 'openSkill', filePath: s.filePath });
-
-        const toggleBtn = document.createElement('button');
-        toggleBtn.className = 'btn btn-sec';
-        toggleBtn.textContent = s.enabled ? 'Disable' : 'Enable';
-        toggleBtn.onclick = () => vscode.postMessage({ type: 'toggleSkill', skillId: s.id, enabled: !s.enabled });
+        openBtn.className = 'ember-btn ember-btn-sec ember-btn-sm';
+        openBtn.textContent = 'Edit SKILL.md';
+        openBtn.addEventListener('click', () => vscode.postMessage({ type: 'openSkill', filePath: s.filePath }));
 
         const runBtn = document.createElement('button');
-        runBtn.className = 'btn';
-        runBtn.textContent = 'Run';
+        runBtn.className = 'ember-btn ember-btn-sm';
+        runBtn.textContent = 'Run Skill';
         runBtn.disabled = !s.enabled;
-        runBtn.onclick = () => vscode.postMessage({ type: 'runSkill', skillName: s.name });
+        runBtn.addEventListener('click', () => vscode.postMessage({ type: 'runSkill', skillName: s.name }));
 
-        actions.append(openBtn, toggleBtn, runBtn);
+        actions.append(openBtn, runBtn);
         card.append(top, desc, actions);
         el.list.appendChild(card);
       }

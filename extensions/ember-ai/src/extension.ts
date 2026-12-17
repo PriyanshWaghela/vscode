@@ -35,16 +35,29 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		const provider = groqGateway.getActiveProvider();
 		const snap = await quotaPool.getSnapshot();
 		const hasKey = await groqGateway.hasKey(provider);
-		if (!hasKey) {
-			statusBarItem.text = `$(flame) Ember AI (${provider}): Set Key`;
-			statusBarItem.tooltip = `Click to open Ember AI and configure your ${provider} API key`;
+		const runs = agentManager.listRuns();
+		const caps = agentManager.getCaps();
+		const approvalRun = runs.find(r => r.status === 'waiting_approval');
+		const activeRun = runs.find(r => r.status === 'running' || r.status === 'queued');
+
+		statusBarItem.backgroundColor = undefined;
+		if (approvalRun) {
+			statusBarItem.text = `$(bell-dot) Ember Agent: Approval Needed`;
+			statusBarItem.tooltip = `${approvalRun.title} is waiting for your diff or command approval. Click to review.`;
+			statusBarItem.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
+		} else if (activeRun) {
+			statusBarItem.text = `$(sync~spin) Ember Agent: Step ${activeRun.stepsUsed}/${caps.maxStepsPerRun} · ${activeRun.title}`;
+			statusBarItem.tooltip = `Running ${activeRun.mode} task (${activeRun.requestsUsed}/${caps.maxRequestsPerRun} reqs). Click to view Agent Studio.`;
+		} else if (!hasKey) {
+			statusBarItem.text = `$(sparkle) Ember AI · Connect Key`;
+			statusBarItem.tooltip = `Click to open Ember Agent Studio and configure your ${provider} API key`;
 		} else if (snap.remainingDaily <= 0) {
-			statusBarItem.text = `$(warning) Ember AI: 0/${snap.globalBudget} left`;
+			statusBarItem.text = `$(warning) Ember AI · 0/${snap.globalBudget} left`;
 			statusBarItem.tooltip = 'Local daily quota reached — editor remains fully usable';
 		} else {
-			const acTag = autocompleteState !== 'idle' ? ` · ac:${autocompleteState}` : '';
-			statusBarItem.text = `$(flame) Ember AI: ${snap.remainingDaily} left (${provider}/${model})${acTag}`;
-			statusBarItem.tooltip = `Provider: ${provider} | Model: ${model} | Daily used: ${snap.totalRequests}/${snap.globalBudget} | Autocomplete: ${autocompleteState}`;
+			const acTag = autocompleteState !== 'idle' ? ` · ${autocompleteState}` : '';
+			statusBarItem.text = `$(sparkle) Ember · ${provider}/${model} · ${snap.remainingDaily}${acTag}`;
+			statusBarItem.tooltip = `Ember Agent Studio | Provider: ${provider} | Model: ${model} | Daily used: ${snap.totalRequests}/${snap.globalBudget} | Autocomplete: ${autocompleteState}`;
 		}
 		statusBarItem.show();
 	};
@@ -70,6 +83,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
 	context.subscriptions.push(
 		agentManager.onDidChange(() => {
+			void chatProvider.refresh();
 			void agentsProvider.refresh();
 			void artifactsProvider.refresh();
 			void skillsProvider.refresh();
@@ -149,9 +163,89 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 			await vscode.commands.executeCommand('workbench.view.extension.ember-ai');
 			await vscode.commands.executeCommand('ember-ai.agentsView.focus');
 		}),
+		vscode.commands.registerCommand('ember-ai.openSkills', async () => {
+			await vscode.commands.executeCommand('workbench.view.extension.ember-ai');
+			await vscode.commands.executeCommand('ember-ai.skillsView.focus');
+		}),
+		vscode.commands.registerCommand('ember-ai.openArtifacts', async () => {
+			await vscode.commands.executeCommand('workbench.view.extension.ember-ai');
+			await vscode.commands.executeCommand('ember-ai.artifactsView.focus');
+		}),
+		vscode.commands.registerCommand('ember-ai.openSecurity', async () => {
+			await vscode.commands.executeCommand('workbench.view.extension.ember-ai');
+			await vscode.commands.executeCommand('ember-ai.securityView.focus');
+		}),
 		vscode.commands.registerCommand('ember-ai.openSettings', async () => {
 			await vscode.commands.executeCommand('workbench.view.extension.ember-ai');
 			await vscode.commands.executeCommand('ember-ai.settingsView.focus');
+		}),
+		vscode.commands.registerCommand('ember-ai.runGoalPrompt', async () => {
+			const goal = await vscode.window.showInputBox({
+				title: 'Ember Agent: Run Goal',
+				prompt: 'Describe what you want Ember Agent to build, fix, or refactor',
+				placeHolder: 'e.g. Add input validation and unit tests for src/utils.ts',
+				ignoreFocusOut: true,
+			});
+			if (!goal?.trim()) {
+				return;
+			}
+			await vscode.commands.executeCommand('workbench.view.extension.ember-ai');
+			await vscode.commands.executeCommand('ember-ai.chatView.focus');
+			await agentManager.createAndStartRun({
+				title: goal.trim().slice(0, 44),
+				goal: goal.trim(),
+				mode: 'goal',
+			});
+		}),
+		vscode.commands.registerCommand('ember-ai.explainSelection', async () => {
+			const editor = vscode.window.activeTextEditor;
+			if (!editor || editor.selection.isEmpty) {
+				vscode.window.showInformationMessage('Select code in the editor first.');
+				return;
+			}
+			await vscode.commands.executeCommand('workbench.view.extension.ember-ai');
+			await vscode.commands.executeCommand('ember-ai.chatView.focus');
+			await chatProvider.askWithPrompt('Explain the selected code clearly, including edge cases and potential issues.');
+		}),
+		vscode.commands.registerCommand('ember-ai.refactorSelection', async () => {
+			const editor = vscode.window.activeTextEditor;
+			if (!editor || editor.selection.isEmpty) {
+				vscode.window.showInformationMessage('Select code in the editor first.');
+				return;
+			}
+			const instruction = await vscode.window.showInputBox({
+				title: 'Ember Agent: Refactor Selection',
+				prompt: 'How should Ember Agent refactor the selected code?',
+				placeHolder: 'e.g. Extract helper function and simplify error handling',
+				ignoreFocusOut: true,
+			});
+			if (!instruction?.trim()) {
+				return;
+			}
+			const relPath = vscode.workspace.asRelativePath(editor.document.uri, false);
+			const selected = editor.document.getText(editor.selection).slice(0, 4000);
+			await vscode.commands.executeCommand('workbench.view.extension.ember-ai');
+			await vscode.commands.executeCommand('ember-ai.chatView.focus');
+			await agentManager.createAndStartRun({
+				title: `Refactor ${relPath}`,
+				goal: `Refactor ${relPath} (lines ${editor.selection.start.line + 1}-${editor.selection.end.line + 1}): ${instruction.trim()}\n\nSelected snippet:\n\`\`\`${editor.document.languageId}\n${selected}\n\`\`\``,
+				mode: 'goal',
+			});
+		}),
+		vscode.commands.registerCommand('ember-ai.reviewActiveFile', async () => {
+			const editor = vscode.window.activeTextEditor;
+			if (!editor) {
+				vscode.window.showInformationMessage('Open a file to review first.');
+				return;
+			}
+			const relPath = vscode.workspace.asRelativePath(editor.document.uri, false);
+			await vscode.commands.executeCommand('workbench.view.extension.ember-ai');
+			await vscode.commands.executeCommand('ember-ai.chatView.focus');
+			await agentManager.createAndStartRun({
+				title: `Review: ${relPath}`,
+				goal: `Review ${relPath} for bugs, security risks, edge cases, and maintainability. Do not modify files.`,
+				mode: 'review',
+			});
 		}),
 		vscode.commands.registerCommand('ember-ai.completeAtCursor', async () => {
 			await vscode.commands.executeCommand('editor.action.inlineSuggest.trigger');

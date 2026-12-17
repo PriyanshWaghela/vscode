@@ -6,6 +6,7 @@
 import * as crypto from 'node:crypto';
 import * as vscode from 'vscode';
 import { AgentManager } from '../agents/agentManager';
+import { EMBER_BASE_CSS, EMBER_FLAME_SVG } from './uiTheme';
 
 type InboundMsg =
 	| { type: 'ready' }
@@ -97,28 +98,53 @@ export class EmberArtifactsViewProvider implements vscode.WebviewViewProvider {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ember Artifacts</title>
   <style nonce="${nonce}">
-    * { box-sizing: border-box; }
-    body { margin: 0; padding: 10px; font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); background: var(--vscode-sideBar-background); display: flex; flex-direction: column; gap: 10px; }
-    .card { border: 1px solid var(--vscode-panel-border); border-radius: 6px; padding: 8px; background: var(--vscode-editor-background); display: flex; flex-direction: column; gap: 6px; }
-    .row { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
-    .btn { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: none; border-radius: 3px; padding: 3px 8px; cursor: pointer; font-size: 11px; }
-    .btn-sec { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
-    .btn-danger { background: var(--vscode-inputValidation-errorBackground); color: var(--vscode-errorForeground); border: 1px solid var(--vscode-inputValidation-errorBorder); }
-    .meta { font-size: 11px; color: var(--vscode-descriptionForeground); }
-    .diff { background: var(--vscode-sideBar-background); border: 1px solid var(--vscode-panel-border); padding: 6px; max-height: 150px; overflow: auto; font-family: var(--vscode-editor-font-family); font-size: 11px; white-space: pre; }
-    .link { background: none; border: none; color: var(--vscode-textLink-foreground); padding: 2px 4px; cursor: pointer; font-size: 11.5px; text-decoration: underline; }
+    ${EMBER_BASE_CSS}
+    .artifact-chip {
+      border: 1px solid var(--ember-border);
+      background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
+      color: var(--vscode-textLink-foreground);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .artifact-chip:hover {
+      border-color: var(--ember-accent-border);
+      background: var(--ember-accent-soft);
+    }
   </style>
 </head>
 <body>
-  <div id="pendingBox"></div>
-  <div id="runsBox" style="display:flex;flex-direction:column;gap:8px;"></div>
+  <div class="ember-topbar">
+    <div class="ember-brand">${EMBER_FLAME_SVG}<span>Artifacts &amp; Checkpoints</span></div>
+    <span id="runsBadge" class="ember-badge ember-badge-accent">0 runs</span>
+  </div>
+  <div class="ember-page">
+    <div id="pendingBox" style="display:flex;flex-direction:column;gap:8px;"></div>
+    <div id="runsBox" style="display:flex;flex-direction:column;gap:8px;"></div>
+  </div>
 
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
     const el = {
+      runsBadge: document.getElementById('runsBadge'),
       pendingBox: document.getElementById('pendingBox'),
       runsBox: document.getElementById('runsBox'),
     };
+
+    function renderDiff(text) {
+      const box = document.createElement('div');
+      box.className = 'ember-diff';
+      for (const line of (text || '').split(/\\r?\\n/).slice(0, 140)) {
+        const s = document.createElement('span');
+        s.textContent = line || ' ';
+        if (line.startsWith('+') && !line.startsWith('+++')) s.className = 'ember-diff-add';
+        else if (line.startsWith('-') && !line.startsWith('---')) s.className = 'ember-diff-del';
+        else if (line.startsWith('@@')) s.className = 'ember-diff-hunk';
+        box.appendChild(s);
+      }
+      return box;
+    }
 
     function render(state) {
       el.pendingBox.innerHTML = '';
@@ -128,33 +154,31 @@ export class EmberArtifactsViewProvider implements vscode.WebviewViewProvider {
       for (const r of liveRuns) {
         if (r.pendingApproval && r.pendingApproval.diffPreview) {
           const card = document.createElement('div');
-          card.className = 'card';
+          card.className = 'ember-card ember-card-accent';
           const title = document.createElement('strong');
           title.textContent = 'Pending Diff: ' + r.pendingApproval.title;
-          const diff = document.createElement('div');
-          diff.className = 'diff';
-          diff.textContent = r.pendingApproval.diffPreview;
           const row = document.createElement('div');
-          row.className = 'row';
+          row.className = 'ember-row-tight';
           const accept = document.createElement('button');
-          accept.className = 'btn';
-          accept.textContent = 'Accept Diff';
-          accept.onclick = () => vscode.postMessage({ type: 'approve', runId: r.id, approved: true });
+          accept.className = 'ember-btn ember-btn-ok ember-btn-sm';
+          accept.textContent = 'Accept & Apply';
+          accept.addEventListener('click', () => vscode.postMessage({ type: 'approve', runId: r.id, approved: true }));
           const reject = document.createElement('button');
-          reject.className = 'btn btn-danger';
+          reject.className = 'ember-btn ember-btn-danger ember-btn-sm';
           reject.textContent = 'Reject Diff';
-          reject.onclick = () => vscode.postMessage({ type: 'approve', runId: r.id, approved: false });
+          reject.addEventListener('click', () => vscode.postMessage({ type: 'approve', runId: r.id, approved: false }));
           row.append(accept, reject);
-          card.append(title, diff, row);
+          card.append(title, renderDiff(r.pendingApproval.diffPreview), row);
           el.pendingBox.appendChild(card);
         }
       }
 
       const diskRuns = state.diskRuns || [];
+      el.runsBadge.textContent = diskRuns.length + ' run(s)';
       const checkpoints = new Set(state.checkpoints || []);
       if (diskRuns.length === 0) {
         const m = document.createElement('div');
-        m.className = 'meta';
+        m.className = 'ember-card ember-meta';
         m.textContent = 'No run artifacts recorded under .ember/artifacts yet.';
         el.runsBox.appendChild(m);
         return;
@@ -162,26 +186,26 @@ export class EmberArtifactsViewProvider implements vscode.WebviewViewProvider {
 
       for (const run of diskRuns) {
         const card = document.createElement('div');
-        card.className = 'card';
+        card.className = 'ember-card';
         const top = document.createElement('div');
-        top.className = 'row';
+        top.className = 'ember-row';
         const idEl = document.createElement('strong');
         idEl.textContent = run.runId;
         top.appendChild(idEl);
         if (checkpoints.has(run.runId)) {
           const rb = document.createElement('button');
-          rb.className = 'btn btn-sec';
+          rb.className = 'ember-btn ember-btn-danger ember-btn-sm';
           rb.textContent = 'Rollback Checkpoint';
-          rb.onclick = () => vscode.postMessage({ type: 'rollback', runId: run.runId });
+          rb.addEventListener('click', () => vscode.postMessage({ type: 'rollback', runId: run.runId }));
           top.appendChild(rb);
         }
         const filesRow = document.createElement('div');
-        filesRow.className = 'row';
+        filesRow.className = 'ember-row-tight';
         for (const a of run.artifacts) {
           const btn = document.createElement('button');
-          btn.className = 'link';
+          btn.className = 'artifact-chip';
           btn.textContent = a.name;
-          btn.onclick = () => vscode.postMessage({ type: 'openArtifact', filePath: a.path });
+          btn.addEventListener('click', () => vscode.postMessage({ type: 'openArtifact', filePath: a.path }));
           filesRow.appendChild(btn);
         }
         card.append(top, filesRow);

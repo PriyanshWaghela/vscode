@@ -23,12 +23,12 @@
 | `browserVerifier.ts` | Experimental Chrome/Playwright MCP or external browser fallback + `browser-verification.md` | Implemented (Experimental) |
 
 ## Right Secondary Side Bar Views (`Ember AI`)
-1. `Chat` (`ember-ai.chatView`) — Multi-provider picker (`groq`, `openrouter`, `custom`), model picker, context chips, code actions, slash commands, quick buttons for `Agents` and `AI Settings`
-2. `Agents` (`ember-ai.agentsView`) — Create/start/pause/resume/stop/retry runs, approval prompts with diff preview, subagent tree, artifacts
-3. `Skills` (`ember-ai.skillsView`) — List/create/open/enable/disable/run `.ember/skills`
-4. `Artifacts` (`ember-ai.artifactsView`) — Browse runs/artifacts, accept/reject diffs, rollback checkpoints
+1. `Agent Studio` (`ember-ai.chatView`) — Unified Antigravity-inspired workspace with `Agent | Plan | Ask` segmented mode switch, inline live Agent Run Deck (step progress, tool/subagent status, colorized diff preview, Accept/Reject, Rollback, clickable artifacts), starter cards, context chips, and multi-provider routing (`groq`, `openrouter`, `custom`)
+2. `Agents` (`ember-ai.agentsView`) — Create/start/pause/resume/stop/retry runs, approval prompts with colorized diff preview, subagent tree, artifacts
+3. `Skills` (`ember-ai.skillsView`) — List/create/open/toggle (switch)/run `.ember/skills`
+4. `Artifacts` (`ember-ai.artifactsView`) — Browse runs/artifacts, colorized pending diffs, accept/reject, rollback checkpoints
 5. `Security` (`ember-ai.securityView`) — Permission preset controls & live 8-point security audit
-6. `AI Settings` (`ember-ai.settingsView`) — Dedicated AI configuration panel (provider, endpoint, SecretStorage API key save/validate/clear, model selection, quota & local reset, autocomplete toggle/debounce, agent permission presets/caps/command allow & block lists, experimental scheduler toggle)
+6. `AI Settings` (`ember-ai.settingsView`) — Dedicated AI configuration panel (provider, endpoint, SecretStorage API key save/validate/clear, model selection, quota bar & local reset, autocomplete toggle/debounce, agent permission presets/caps/command allow & block lists, experimental scheduler toggle)
 
 ## Compile & Test Commands
 - Compile extension: `pnpm run gulp compile-extension:ember-ai`
@@ -38,4 +38,4 @@
 ## Known Limitations
 - Live LLM execution (`/goal` end-to-end against a remote API) requires a configured API key in `SecretStorage`; automated tests verify parsers, permissions, redaction, checkpoints/rollback, security checks, queue concurrency, and mock-provider `AgentRuntime` flows offline.
 - Optional experimental features (`scheduler`, `hooks`, `mcpClient`, `browserVerifier`) have zero heavy external deps; `browserVerifier` falls back to external browser launch if no Playwright/Chrome MCP server is configured in `.ember/mcp.json`.
-- Installer artifact `.build/win32-x64/user-setup/EmberIDESetup.exe` (`294,105,706` bytes) includes `ember-ai` `0.2.0` on the right Secondary Side Bar with all 6 views.
+- Installer artifact `.build/win32-x64/user-setup/EmberIDESetup.exe` (`294,153,891` bytes) ships without built-in `defaultChatAgent` Copilot prompts and places `ember-ai` (`0.2.0`) natively on the right Secondary Side Bar with all 6 views.

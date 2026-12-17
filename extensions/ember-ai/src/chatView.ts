@@ -12,6 +12,7 @@ import { GroqGateway } from './groq';
 import { QuotaPool } from './quota';
 import { redactText } from './security/redaction';
 import { ChatMessageInput, GroqModel, ProviderId, QuotaSnapshot } from './types';
+import { EMBER_BASE_CSS, EMBER_FLAME_SVG } from './views/uiTheme';
 
 interface UiChatMessage {
 	id: string;
@@ -35,6 +36,8 @@ interface ContextPreview {
 	diagnosticsCount: number;
 }
 
+type StudioMode = 'agent' | 'plan' | 'ask';
+
 type WebviewInboundMessage =
 	| { type: 'ready' }
 	| { type: 'setKey' }
@@ -42,14 +45,25 @@ type WebviewInboundMessage =
 	| { type: 'refreshModels' }
 	| { type: 'openSettings' }
 	| { type: 'openAgents' }
+	| { type: 'openSkills' }
+	| { type: 'openArtifacts' }
+	| { type: 'openSecurity' }
 	| { type: 'selectProvider'; provider: ProviderId }
 	| { type: 'selectModel'; model: string }
-	| { type: 'send'; text: string; context: ContextFlags }
+	| { type: 'setStudioMode'; mode: StudioMode }
+	| { type: 'send'; text: string; context: ContextFlags; mode?: StudioMode }
 	| { type: 'stop' }
 	| { type: 'clearChat' }
 	| { type: 'resetLocalQuota' }
 	| { type: 'copyCode'; code: string }
-	| { type: 'insertCode'; code: string };
+	| { type: 'insertCode'; code: string }
+	| { type: 'approveRun'; runId: string; approved: boolean }
+	| { type: 'pauseRun'; runId: string }
+	| { type: 'resumeRun'; runId: string }
+	| { type: 'stopRun'; runId: string }
+	| { type: 'retryRun'; runId: string }
+	| { type: 'rollbackRun'; runId: string }
+	| { type: 'openArtifact'; filePath: string };
 
 export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 	private view: vscode.WebviewView | undefined;
@@ -58,6 +72,7 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 	private activeRequestCts: vscode.CancellationTokenSource | undefined;
 	private sending = false;
 	private lastError: string | null = null;
+	private studioMode: StudioMode = 'agent';
 
 	constructor(
 		private readonly groqGateway: GroqGateway,
@@ -90,6 +105,11 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 
 	async refresh(): Promise<void> {
 		await this.syncState();
+	}
+
+	async askWithPrompt(promptText: string): Promise<void> {
+		this.studioMode = 'ask';
+		await this.handleSend(promptText, { activeFile: true, selection: true, diagnostics: true }, 'ask');
 	}
 
 	private getContextPreview(): ContextPreview {
@@ -182,6 +202,10 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 			sending: this.sending,
 			error: this.lastError,
 			contextPreview: this.getContextPreview(),
+			studioMode: this.studioMode,
+			agentRuns: this.agentManager.listRuns().slice(0, 3),
+			agentCaps: this.agentManager.getCaps(),
+			workspaceOpen: Boolean(this.agentManager.getWorkspaceRoot()),
 		});
 	}
 
@@ -216,7 +240,7 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 				try {
 					this.models = await this.groqGateway.listModels(true);
 				} catch (err) {
-					this.lastError = err instanceof Error ? err.message : 'Failed to load Groq models.';
+					this.lastError = err instanceof Error ? err.message : 'Failed to load models from provider.';
 				}
 				await this.syncState();
 				break;
@@ -227,6 +251,18 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 			}
 			case 'openAgents': {
 				await vscode.commands.executeCommand('ember-ai.openAgents');
+				break;
+			}
+			case 'openSkills': {
+				await vscode.commands.executeCommand('ember-ai.openSkills');
+				break;
+			}
+			case 'openArtifacts': {
+				await vscode.commands.executeCommand('ember-ai.openArtifacts');
+				break;
+			}
+			case 'openSecurity': {
+				await vscode.commands.executeCommand('ember-ai.openSecurity');
 				break;
 			}
 			case 'selectProvider': {
@@ -240,6 +276,11 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 			case 'selectModel': {
 				await vscode.workspace.getConfiguration('ember-ai').update('model', msg.model, vscode.ConfigurationTarget.Global);
 				await this.onStateChanged();
+				await this.syncState();
+				break;
+			}
+			case 'setStudioMode': {
+				this.studioMode = msg.mode;
 				await this.syncState();
 				break;
 			}
@@ -276,8 +317,54 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 				await vscode.window.showTextDocument(editor.document, editor.viewColumn);
 				break;
 			}
+			case 'approveRun': {
+				this.agentManager.resolveApproval(msg.runId, msg.approved);
+				await this.syncState();
+				break;
+			}
+			case 'pauseRun': {
+				this.agentManager.pauseRun(msg.runId);
+				await this.syncState();
+				break;
+			}
+			case 'resumeRun': {
+				this.agentManager.resumeRun(msg.runId);
+				await this.syncState();
+				break;
+			}
+			case 'stopRun': {
+				this.agentManager.stopRun(msg.runId);
+				await this.syncState();
+				break;
+			}
+			case 'retryRun': {
+				await this.agentManager.retryRun(msg.runId);
+				await this.syncState();
+				break;
+			}
+			case 'rollbackRun': {
+				try {
+					const res = await this.agentManager.rollbackRun(msg.runId);
+					vscode.window.showInformationMessage(
+						`Rolled back ${msg.runId}: restored ${res.restoredFiles.length} file(s), removed ${res.removedFiles.length} file(s).`
+					);
+				} catch (err) {
+					this.lastError = err instanceof Error ? err.message : String(err);
+				}
+				await this.syncState();
+				break;
+			}
+			case 'openArtifact': {
+				try {
+					const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(msg.filePath));
+					await vscode.window.showTextDocument(doc);
+				} catch (err) {
+					vscode.window.showErrorMessage(err instanceof Error ? err.message : String(err));
+				}
+				break;
+			}
 			case 'send': {
-				await this.handleSend(msg.text, msg.context);
+				await this.handleSend(msg.text, msg.context, msg.mode);
 				break;
 			}
 		}
@@ -288,7 +375,7 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 		if (!parsed) {
 			return false;
 		}
-		const pushReply = async (text: string, modelLabel = 'ember-agents') => {
+		const pushReply = async (text: string, modelLabel = 'ember-agent') => {
 			this.messages = [
 				...this.messages,
 				{ id: `u-${Date.now()}`, role: 'user', content: trimmed },
@@ -302,13 +389,13 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 				case 'plan': {
 					const goal = parsed.arg || 'Analyze the current workspace and create a plan.';
 					const run = await this.agentManager.createAndStartRun({ title: `Plan: ${goal.slice(0, 36)}`, goal, mode: 'plan' });
-					await pushReply(`Started plan-only run **${run.id}**. Open **Ember AI → Agents** / **Artifacts** to inspect \`plan.md\` and \`tasks.md\`.`);
+					await pushReply(`Started **Plan** run \`${run.id}\`. Live step progress, subtasks, and artifacts appear in the Agent Run Deck above.`);
 					return true;
 				}
 				case 'goal': {
 					const goal = parsed.arg || 'Complete requested task in current workspace.';
 					const run = await this.agentManager.createAndStartRun({ title: `Goal: ${goal.slice(0, 36)}`, goal, mode: 'goal' });
-					await pushReply(`Started \`/goal\` run **${run.id}**. Review pending approvals in **Ember AI → Agents**.`);
+					await pushReply(`Started **Agent Goal** run \`${run.id}\`. Diff previews and command approvals will surface directly above.`);
 					return true;
 				}
 				case 'review': {
@@ -318,7 +405,7 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 						goal: `Review ${target} for bugs, edge cases, and security issues without modifying files.`,
 						mode: 'review',
 					});
-					await pushReply(`Started read-only reviewer run **${run.id}** for \`${target}\`.`);
+					await pushReply(`Started read-only **Reviewer** run \`${run.id}\` for \`${target}\`.`);
 					return true;
 				}
 				case 'verify': {
@@ -327,7 +414,7 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 						goal: parsed.arg || 'Run security checks and produce security-report.md',
 						mode: 'verify',
 					});
-					await pushReply(`Started \`/verify\` run **${run.id}**.`);
+					await pushReply(`Started **Verify & Security Audit** run \`${run.id}\`.`);
 					return true;
 				}
 				case 'skill': {
@@ -341,7 +428,7 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 						mode: 'skill',
 						explicitSkillName: parsed.arg,
 					});
-					await pushReply(`Started skill run **${run.id}** for \`${parsed.arg}\`.`);
+					await pushReply(`Started skill run \`${run.id}\` for \`${parsed.arg}\`.`);
 					return true;
 				}
 				case 'browser': {
@@ -359,12 +446,12 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 						goal: `Run browser_check on ${parsed.arg} and summarize findings.`,
 						mode: 'browser',
 					});
-					await pushReply(`Started \`/browser\` verification run **${run.id}** (requires approval in Agents view).`);
+					await pushReply(`Started \`/browser\` verification run \`${run.id}\` (approval required above).`);
 					return true;
 				}
 				case 'schedule': {
 					if (!parsed.arg) {
-						await pushReply('Usage: `/schedule <task>` (enable `ember-ai.scheduler.enabled` in Settings first).');
+						await pushReply('Usage: `/schedule <task>` (enable `ember-ai.scheduler.enabled` in AI Settings first).');
 						return true;
 					}
 					const task = this.agentManager.scheduler.schedule(parsed.arg, 15, scheduledGoal => {
@@ -374,7 +461,7 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 							mode: 'plan',
 						});
 					});
-					await pushReply(`Scheduled recurring plan task **${task.id}** every 15m while IDE is open.`);
+					await pushReply(`Scheduled recurring plan task \`${task.id}\` every 15m while IDE is open.`);
 					return true;
 				}
 				case 'learn': {
@@ -401,7 +488,7 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 					} else {
 						await this.agentManager.checkpoints.initCheckpoint(root, cpId);
 					}
-					await pushReply(`Created checkpoint **${cpId}** under \`.ember/checkpoints/${cpId}/\`.`);
+					await pushReply(`Created checkpoint \`${cpId}\` under \`.ember/checkpoints/${cpId}/\`.`);
 					return true;
 				}
 				case 'rollback': {
@@ -410,11 +497,10 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 						return true;
 					}
 					const res = await this.agentManager.rollbackRun(parsed.arg);
-					await pushReply(`Rolled back **${parsed.arg}**: restored ${res.restoredFiles.length} file(s), removed ${res.removedFiles.length} file(s).`);
+					await pushReply(`Rolled back \`${parsed.arg}\`: restored ${res.restoredFiles.length} file(s), removed ${res.removedFiles.length} file(s).`);
 					return true;
 				}
 				case 'grill-me': {
-					// Handle via model chat with clarifying-questions system prompt
 					const promptText = parsed.arg || 'Clarify requirements for my current task.';
 					this.messages = [...this.messages, { id: `u-${Date.now()}`, role: 'user', content: trimmed }];
 					this.sending = true;
@@ -453,7 +539,7 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 		return false;
 	}
 
-	private async handleSend(rawText: string, contextFlags: ContextFlags): Promise<void> {
+	private async handleSend(rawText: string, contextFlags: ContextFlags, modeOverride?: StudioMode): Promise<void> {
 		const trimmed = rawText.trim();
 		if (!trimmed || this.sending) {
 			return;
@@ -461,7 +547,38 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 		if (await this.handleSlashCommand(trimmed, contextFlags)) {
 			return;
 		}
+
+		const mode = modeOverride ?? this.studioMode;
 		this.lastError = null;
+
+		if (mode === 'agent' || mode === 'plan') {
+			const contextNote = this.getContextPreview().activeFileName
+				? ` (Active file: ${this.getContextPreview().activeFileName})`
+				: '';
+			try {
+				const run = await this.agentManager.createAndStartRun({
+					title: `${mode === 'plan' ? 'Plan: ' : ''}${trimmed.slice(0, 38)}`,
+					goal: `${trimmed}${contextNote}`,
+					mode: mode === 'plan' ? 'plan' : 'goal',
+				});
+				this.messages = [
+					...this.messages,
+					{ id: `u-${Date.now()}`, role: 'user', content: trimmed },
+					{
+						id: `a-${Date.now() + 1}`,
+						role: 'assistant',
+						content: `Launched **${mode === 'plan' ? 'Plan' : 'Agent'}** run \`${run.id}\`. Watch live steps, tool calls, diff previews, and artifacts in the Agent Run Deck above.`,
+						model: `ember-${mode}`,
+					},
+				];
+			} catch (err) {
+				this.lastError = err instanceof Error ? err.message : 'Failed to start agent run.';
+			}
+			await this.onStateChanged();
+			await this.syncState();
+			return;
+		}
+
 		const userMsg: UiChatMessage = {
 			id: `u-${Date.now()}`,
 			role: 'user',
@@ -478,15 +595,15 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 			const apiMessages: ChatMessageInput[] = [
 				{
 					role: 'system',
-					content: 'You are Ember AI, a concise and practical coding assistant inside Ember IDE. Use fenced code blocks with language tags for code.',
+					content: 'You are Ember AI, the native agentic coding assistant inside Ember IDE. Keep answers crisp, accurate, and use fenced code blocks with language tags.',
 				},
 			];
 			const contextText = this.buildContextSystemMessage(contextFlags);
 			if (contextText) {
-				apiMessages.push({ role: 'system', content: contextText });
+				apiMessages.push({ role: 'system', content: redactText(contextText).redacted });
 			}
 			for (const m of this.messages.slice(-12)) {
-				apiMessages.push({ role: m.role, content: m.content });
+				apiMessages.push({ role: m.role, content: redactText(m.content).redacted });
 			}
 
 			const selectedModel = vscode.workspace.getConfiguration('ember-ai').get<string>('model', 'auto');
@@ -514,7 +631,7 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 			if (err instanceof vscode.CancellationError) {
 				this.lastError = 'Request stopped.';
 			} else {
-				this.lastError = err instanceof Error ? err.message : 'Groq chat request failed.';
+				this.lastError = err instanceof Error ? err.message : 'AI request failed.';
 			}
 		} finally {
 			if (this.activeRequestCts === cts) {
@@ -535,76 +652,25 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'nonce-${nonce}'; script-src 'nonce-${nonce}';" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Ember AI</title>
+  <title>Ember Agent Studio</title>
   <style nonce="${nonce}">
-    * { box-sizing: border-box; }
+    ${EMBER_BASE_CSS}
     body {
-      margin: 0;
-      padding: 0;
-      font-family: var(--vscode-font-family);
-      font-size: var(--vscode-font-size);
-      color: var(--vscode-foreground);
-      background: var(--vscode-sideBar-background);
       height: 100vh;
       display: flex;
       flex-direction: column;
       overflow: hidden;
     }
-    .header {
-      padding: 8px 10px;
-      border-bottom: 1px solid var(--vscode-panel-border);
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-    .header-row {
+    .studio-subbar {
+      padding: 5px 12px;
+      border-bottom: 1px solid var(--ember-border);
       display: flex;
       align-items: center;
-      gap: 6px;
-    }
-    select, button, textarea {
-      font-family: inherit;
-      font-size: inherit;
-    }
-    select {
-      flex: 1;
-      min-width: 0;
-      background: var(--vscode-dropdown-background);
-      color: var(--vscode-dropdown-foreground);
-      border: 1px solid var(--vscode-dropdown-border);
-      padding: 4px 6px;
-      border-radius: 3px;
-    }
-    .btn {
-      background: var(--vscode-button-background);
-      color: var(--vscode-button-foreground);
-      border: none;
-      padding: 4px 9px;
-      border-radius: 3px;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-    .btn:hover:not(:disabled) {
-      background: var(--vscode-button-hoverBackground);
-    }
-    .btn-secondary {
-      background: var(--vscode-button-secondaryBackground);
-      color: var(--vscode-button-secondaryForeground);
-    }
-    .btn-secondary:hover:not(:disabled) {
-      background: var(--vscode-button-secondaryHoverBackground);
-    }
-    .btn:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
-    .quota-line {
+      justify-content: space-between;
+      gap: 8px;
       font-size: 11px;
       color: var(--vscode-descriptionForeground);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 6px;
+      background: color-mix(in srgb, var(--ember-surface) 75%, transparent);
     }
     .link-btn {
       background: none;
@@ -613,84 +679,133 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
       color: var(--vscode-textLink-foreground);
       cursor: pointer;
       font-size: 11px;
+      font-family: inherit;
     }
     .link-btn:hover { text-decoration: underline; }
     .banner {
-      padding: 8px 10px;
-      font-size: 12px;
-      border-bottom: 1px solid var(--vscode-panel-border);
+      padding: 7px 12px;
+      font-size: 11.5px;
+      border-bottom: 1px solid var(--ember-border);
     }
     .banner-warn {
-      background: var(--vscode-inputValidation-warningBackground);
-      border-color: var(--vscode-inputValidation-warningBorder);
-      color: var(--vscode-foreground);
+      background: var(--ember-warn-soft);
+      color: #fde68a;
     }
     .banner-err {
-      background: var(--vscode-inputValidation-errorBackground);
-      border-color: var(--vscode-inputValidation-errorBorder);
-      color: var(--vscode-errorForeground);
+      background: var(--ember-err-soft);
+      color: #fca5a5;
     }
-    .messages {
+    .studio-stream {
       flex: 1;
       overflow-y: auto;
-      padding: 10px;
+      padding: 12px;
       display: flex;
       flex-direction: column;
       gap: 10px;
     }
-    .empty-card {
-      margin: auto 0;
-      padding: 14px;
-      border: 1px dashed var(--vscode-panel-border);
-      border-radius: 6px;
-      text-align: center;
+    .run-deck {
       display: flex;
       flex-direction: column;
       gap: 8px;
-      align-items: center;
     }
-    .empty-card p {
-      margin: 0;
-      color: var(--vscode-descriptionForeground);
-      line-height: 1.4;
-    }
-    .msg {
-      border: 1px solid var(--vscode-panel-border);
-      border-radius: 6px;
-      padding: 8px 10px;
+    .run-card {
+      background: var(--ember-surface);
+      border: 1px solid var(--ember-accent-border);
+      border-radius: var(--ember-radius);
+      padding: 10px 11px;
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 7px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
     }
-    .msg-user {
-      background: var(--vscode-editor-background);
+    .run-card.run-idle {
+      border-color: var(--ember-border);
+      box-shadow: none;
     }
-    .msg-assistant {
-      background: var(--vscode-sideBarSectionHeader-background);
-    }
-    .msg-meta {
-      font-size: 11px;
-      color: var(--vscode-descriptionForeground);
+    .hero-card {
+      margin: auto 0;
+      padding: 18px 14px;
+      border: 1px solid var(--ember-accent-border);
+      border-radius: 12px;
+      background: radial-gradient(circle at top right, rgba(249, 115, 22, 0.12), transparent 65%), var(--ember-surface);
       display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      gap: 4px;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 10px;
     }
-    .msg-stats {
-      color: var(--vscode-textLink-foreground);
+    .hero-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .starter-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      width: 100%;
+    }
+    .starter-pill {
+      text-align: left;
+      padding: 7px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--ember-border);
+      background: color-mix(in srgb, var(--vscode-editor-background) 70%, transparent);
+      color: var(--vscode-foreground);
+      cursor: pointer;
+      font-size: 11px;
+      line-height: 1.3;
+      transition: border-color 0.14s ease, background 0.14s ease;
+    }
+    .starter-pill:hover {
+      border-color: var(--ember-accent-border);
+      background: var(--ember-accent-soft);
+    }
+    .starter-pill strong {
+      display: block;
+      font-size: 11.5px;
+      margin-bottom: 2px;
+    }
+    .starter-pill span {
+      color: var(--vscode-descriptionForeground);
       font-size: 10.5px;
     }
-    .msg-body {
-      line-height: 1.45;
-      word-break: break-word;
+    .msg {
+      border: 1px solid var(--ember-border);
+      border-radius: var(--ember-radius);
+      padding: 9px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
     }
-    .msg-text {
-      white-space: pre-wrap;
+    .msg-user {
+      background: color-mix(in srgb, var(--ember-accent-soft) 55%, var(--vscode-editor-background));
+      border-color: var(--ember-accent-border);
+      align-self: flex-end;
+      width: 92%;
     }
+    .msg-assistant {
+      background: var(--ember-surface);
+    }
+    .msg-meta {
+      font-size: 10.5px;
+      color: var(--vscode-descriptionForeground);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .msg-stats {
+      color: #fdba74;
+      font-size: 10.5px;
+    }
+    .msg-body { line-height: 1.48; word-break: break-word; }
+    .msg-text { white-space: pre-wrap; }
     .code-block {
-      margin: 6px 0;
-      border: 1px solid var(--vscode-panel-border);
-      border-radius: 4px;
+      margin: 7px 0;
+      border: 1px solid var(--ember-border);
+      border-radius: 8px;
       overflow: hidden;
       background: var(--vscode-editor-background);
     }
@@ -698,125 +813,181 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 3px 8px;
-      background: var(--vscode-editorGroupHeader-tabsBackground);
-      border-bottom: 1px solid var(--vscode-panel-border);
-      font-size: 11px;
+      padding: 4px 9px;
+      background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent);
+      border-bottom: 1px solid var(--ember-border);
+      font-size: 10.5px;
       color: var(--vscode-descriptionForeground);
     }
-    .code-actions {
-      display: flex;
-      gap: 4px;
-    }
+    .code-actions { display: flex; gap: 4px; }
     .code-actions button {
-      background: var(--vscode-button-secondaryBackground);
-      color: var(--vscode-button-secondaryForeground);
-      border: none;
-      border-radius: 2px;
-      padding: 2px 6px;
+      background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
+      color: var(--vscode-foreground);
+      border: 1px solid var(--ember-border);
+      border-radius: 4px;
+      padding: 2px 7px;
       font-size: 10.5px;
       cursor: pointer;
     }
     .code-actions button:hover {
-      background: var(--vscode-button-secondaryHoverBackground);
+      background: var(--ember-accent-soft);
+      border-color: var(--ember-accent-border);
     }
     .code-block pre {
       margin: 0;
-      padding: 8px;
+      padding: 9px;
       overflow-x: auto;
       font-family: var(--vscode-editor-font-family);
-      font-size: 12px;
+      font-size: 11.5px;
     }
-    .composer {
-      border-top: 1px solid var(--vscode-panel-border);
-      padding: 8px 10px;
+    .composer-wrap {
+      padding: 8px 12px 11px;
+      border-top: 1px solid var(--ember-border);
+      background: var(--vscode-sideBar-background);
+    }
+    .composer-box {
+      background: var(--vscode-input-background);
+      border: 1px solid var(--ember-border-strong);
+      border-radius: 12px;
+      padding: 8px 9px;
       display: flex;
       flex-direction: column;
       gap: 7px;
-      background: var(--vscode-sideBar-background);
+      transition: border-color 0.14s ease, box-shadow 0.14s ease;
     }
-    .chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px;
+    .composer-box:focus-within {
+      border-color: var(--ember-accent);
+      box-shadow: 0 0 0 1px var(--ember-accent-soft);
     }
+    .chips { display: flex; flex-wrap: wrap; gap: 4px; }
     .chip {
-      border: 1px solid var(--vscode-panel-border);
-      background: var(--vscode-editor-background);
+      border: 1px solid var(--ember-border);
+      background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent);
       color: var(--vscode-descriptionForeground);
-      border-radius: 12px;
+      border-radius: 99px;
       padding: 2px 8px;
-      font-size: 11px;
+      font-size: 10.5px;
       cursor: pointer;
     }
     .chip.active {
-      border-color: var(--vscode-focusBorder);
-      color: var(--vscode-foreground);
-      background: var(--vscode-badge-background);
+      border-color: var(--ember-accent-border);
+      color: #fdba74;
+      background: var(--ember-accent-soft);
     }
-    .input-row {
+    .composer-box textarea {
+      border: none;
+      background: transparent;
+      padding: 2px 2px;
+      min-height: 46px;
+      max-height: 150px;
+      resize: vertical;
+      box-shadow: none;
+    }
+    .composer-box textarea:focus {
+      box-shadow: none;
+      border: none;
+    }
+    .composer-footer {
       display: flex;
+      align-items: center;
+      justify-content: space-between;
       gap: 6px;
-      align-items: flex-end;
+      flex-wrap: wrap;
+      padding-top: 4px;
+      border-top: 1px solid var(--ember-border);
     }
-    textarea {
-      flex: 1;
-      resize: none;
-      min-height: 54px;
-      background: var(--vscode-input-background);
-      color: var(--vscode-input-foreground);
-      border: 1px solid var(--vscode-input-border);
-      border-radius: 4px;
-      padding: 6px 8px;
+    .compact-sel {
+      width: auto;
+      padding: 3px 6px;
+      font-size: 11px;
+      border-radius: 6px;
+      max-width: 135px;
     }
-    textarea:focus {
-      outline: 1px solid var(--vscode-focusBorder);
+    .artifact-chip {
+      border: 1px solid var(--ember-border);
+      background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
+      color: var(--vscode-textLink-foreground);
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-size: 10.5px;
+      cursor: pointer;
+    }
+    .artifact-chip:hover {
+      border-color: var(--ember-accent-border);
+      background: var(--ember-accent-soft);
     }
   </style>
 </head>
 <body>
-  <div class="header">
-    <div class="header-row">
-      <select id="providerPicker" aria-label="AI Provider" style="max-width:105px;">
-        <option value="groq">Groq</option>
-        <option value="openrouter">OpenRouter</option>
-        <option value="custom">Custom</option>
-      </select>
-      <select id="modelPicker" aria-label="Groq Model">
-        <option value="auto">Auto (quota-aware)</option>
-      </select>
-      <button id="refreshModelsBtn" class="btn btn-secondary" title="Refresh Models">↻</button>
-      <button id="setKeyBtn" class="btn btn-secondary" title="Configure API Key">Key</button>
-      <button id="openAgentsBtn" class="btn btn-secondary" title="Open Ember Agents">Agents</button>
-      <button id="openSettingsBtn" class="btn btn-secondary" title="Open Dedicated AI Settings">⚙</button>
+  <div class="ember-topbar">
+    <div class="ember-brand">
+      ${EMBER_FLAME_SVG}
+      <span>Ember Studio</span>
+      <span id="providerPill" class="ember-badge ember-badge-accent">groq</span>
     </div>
-    <div class="quota-line">
-      <span id="quotaText">Quota: --</span>
-      <span>
-        <button id="clearChatBtn" class="link-btn">Clear</button>
-        ·
-        <button id="localResetBtn" class="link-btn" title="Resets local IDE counter only">Local Reset</button>
-      </span>
+    <div class="ember-nav-pills">
+      <button id="openAgentsBtn" class="ember-icon-btn" title="Agent Queue &amp; Runs">Agents</button>
+      <button id="openSkillsBtn" class="ember-icon-btn" title="Workspace Skills">Skills</button>
+      <button id="openArtifactsBtn" class="ember-icon-btn" title="Artifacts &amp; Rollback">Files</button>
+      <button id="openSecurityBtn" class="ember-icon-btn" title="Security Audit">Shield</button>
+      <button id="openSettingsBtn" class="ember-icon-btn" title="Dedicated AI Settings">Settings</button>
     </div>
+  </div>
+
+  <div class="studio-subbar">
+    <span id="quotaText">Quota: --</span>
+    <span class="ember-row-tight">
+      <button id="clearChatBtn" class="link-btn">Clear</button>
+      <span>·</span>
+      <button id="localResetBtn" class="link-btn" title="Resets local IDE counter only">Reset Quota</button>
+    </span>
   </div>
 
   <div id="quotaBanner" class="banner banner-warn" style="display:none;">
-    Free Groq quota reached — editor still works.
+    Daily request budget reached — editor, terminal, and git continue working normally.
   </div>
   <div id="errorBanner" class="banner banner-err" style="display:none;"></div>
 
-  <div id="messages" class="messages"></div>
+  <div id="stream" class="studio-stream">
+    <div id="runDeck" class="run-deck"></div>
+    <div id="messages"></div>
+  </div>
 
-  <div class="composer">
-    <div class="chips">
-      <button id="chipFile" class="chip active" type="button">Active File</button>
-      <button id="chipSelection" class="chip active" type="button">Selection</button>
-      <button id="chipDiagnostics" class="chip" type="button">Diagnostics</button>
-    </div>
-    <div class="input-row">
-      <textarea id="promptInput" placeholder="Ask Groq about your code... (Enter to send, Shift+Enter for newline)"></textarea>
-      <button id="sendBtn" class="btn" type="button">Send</button>
-      <button id="stopBtn" class="btn btn-secondary" type="button" style="display:none;">Stop</button>
+  <div class="composer-wrap">
+    <div class="composer-box">
+      <div class="ember-row">
+        <div class="chips">
+          <button id="chipFile" class="chip active" type="button">Active File</button>
+          <button id="chipSelection" class="chip active" type="button">Selection</button>
+          <button id="chipDiagnostics" class="chip" type="button">Diagnostics</button>
+        </div>
+        <div class="ember-segmented" role="group" aria-label="Execution Mode">
+          <button id="modeAgent" type="button" data-mode="agent" title="Autonomous multi-step Ember Agent with checkpoints &amp; diff approval">Agent</button>
+          <button id="modePlan" type="button" data-mode="plan" title="Read-only plan producing plan.md &amp; tasks.md">Plan</button>
+          <button id="modeAsk" type="button" data-mode="ask" title="Direct single-turn or conversational Q&amp;A">Ask</button>
+        </div>
+      </div>
+
+      <textarea id="promptInput" placeholder="Describe a goal for Ember Agent, /plan, /review, or ask about your code..."></textarea>
+
+      <div class="composer-footer">
+        <div class="ember-row-tight">
+          <select id="providerPicker" class="compact-sel" aria-label="AI Provider">
+            <option value="groq">Groq</option>
+            <option value="openrouter">OpenRouter</option>
+            <option value="custom">Custom</option>
+          </select>
+          <select id="modelPicker" class="compact-sel" aria-label="Model">
+            <option value="auto">Auto (quota)</option>
+          </select>
+          <button id="refreshModelsBtn" class="ember-icon-btn" title="Refresh Models">↻</button>
+          <button id="setKeyBtn" class="ember-icon-btn" title="Set API Key">Key</button>
+        </div>
+        <div class="ember-row-tight">
+          <button id="sendBtn" class="ember-btn" type="button">Run</button>
+          <button id="stopBtn" class="ember-btn ember-btn-sec" type="button" style="display:none;">Stop</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -829,32 +1000,197 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
       selectedProvider: 'groq',
       quota: null,
       messages: [],
+      agentRuns: [],
+      agentCaps: null,
+      workspaceOpen: true,
       sending: false,
       error: null,
+      studioMode: 'agent',
       contextPreview: null,
       context: { activeFile: true, selection: true, diagnostics: false }
     };
 
     const el = {
+      providerPill: document.getElementById('providerPill'),
       providerPicker: document.getElementById('providerPicker'),
       modelPicker: document.getElementById('modelPicker'),
       refreshModelsBtn: document.getElementById('refreshModelsBtn'),
       setKeyBtn: document.getElementById('setKeyBtn'),
       openAgentsBtn: document.getElementById('openAgentsBtn'),
+      openSkillsBtn: document.getElementById('openSkillsBtn'),
+      openArtifactsBtn: document.getElementById('openArtifactsBtn'),
+      openSecurityBtn: document.getElementById('openSecurityBtn'),
       openSettingsBtn: document.getElementById('openSettingsBtn'),
       quotaText: document.getElementById('quotaText'),
       clearChatBtn: document.getElementById('clearChatBtn'),
       localResetBtn: document.getElementById('localResetBtn'),
       quotaBanner: document.getElementById('quotaBanner'),
       errorBanner: document.getElementById('errorBanner'),
+      stream: document.getElementById('stream'),
+      runDeck: document.getElementById('runDeck'),
       messages: document.getElementById('messages'),
       chipFile: document.getElementById('chipFile'),
       chipSelection: document.getElementById('chipSelection'),
       chipDiagnostics: document.getElementById('chipDiagnostics'),
+      modeAgent: document.getElementById('modeAgent'),
+      modePlan: document.getElementById('modePlan'),
+      modeAsk: document.getElementById('modeAsk'),
       promptInput: document.getElementById('promptInput'),
       sendBtn: document.getElementById('sendBtn'),
       stopBtn: document.getElementById('stopBtn'),
     };
+
+    function renderDiffElement(diffText) {
+      const box = document.createElement('div');
+      box.className = 'ember-diff';
+      const lines = (diffText || '').split(/\\r?\\n/).slice(0, 120);
+      for (const line of lines) {
+        const span = document.createElement('span');
+        span.textContent = line || ' ';
+        if (line.startsWith('+') && !line.startsWith('+++')) span.className = 'ember-diff-add';
+        else if (line.startsWith('-') && !line.startsWith('---')) span.className = 'ember-diff-del';
+        else if (line.startsWith('@@')) span.className = 'ember-diff-hunk';
+        box.appendChild(span);
+      }
+      return box;
+    }
+
+    function renderRunDeck() {
+      el.runDeck.innerHTML = '';
+      if (!state.agentRuns || state.agentRuns.length === 0) {
+        return;
+      }
+      for (const r of state.agentRuns) {
+        const isActive = r.status === 'running' || r.status === 'waiting_approval' || r.status === 'queued';
+        const card = document.createElement('div');
+        card.className = 'run-card ' + (isActive ? '' : 'run-idle');
+
+        const top = document.createElement('div');
+        top.className = 'ember-row';
+
+        const leftTitle = document.createElement('div');
+        leftTitle.className = 'ember-row-tight';
+        if (r.status === 'running') {
+          const pulse = document.createElement('span');
+          pulse.className = 'ember-pulse';
+          leftTitle.appendChild(pulse);
+        }
+        const titleEl = document.createElement('strong');
+        titleEl.textContent = r.title;
+        leftTitle.appendChild(titleEl);
+
+        const badge = document.createElement('span');
+        badge.className = 'ember-badge status-' + r.status;
+        badge.textContent = r.status.replace('_', ' ');
+        top.append(leftTitle, badge);
+        card.appendChild(top);
+
+        const maxSteps = (state.agentCaps && state.agentCaps.maxStepsPerRun) || 20;
+        const maxReqs = (state.agentCaps && state.agentCaps.maxRequestsPerRun) || 10;
+        const pct = Math.min(100, Math.round(((r.stepsUsed || 0) / Math.max(1, maxSteps)) * 100));
+        const prog = document.createElement('div');
+        prog.className = 'ember-progress';
+        const bar = document.createElement('div');
+        bar.className = 'ember-progress-bar';
+        bar.style.width = pct + '%';
+        prog.appendChild(bar);
+        card.appendChild(prog);
+
+        const meta = document.createElement('div');
+        meta.className = 'ember-meta';
+        meta.textContent = r.mode + ' · ' + (r.currentStep || 'running') + ' · step ' + r.stepsUsed + '/' + maxSteps + ' · req ' + r.requestsUsed + '/' + maxReqs + ' · ' + r.tokensUsed + ' tok';
+        card.appendChild(meta);
+
+        if (r.pendingApproval) {
+          const apprBox = document.createElement('div');
+          apprBox.className = 'ember-card ember-card-accent';
+          const apprTitle = document.createElement('strong');
+          apprTitle.textContent = 'Approval Needed: ' + r.pendingApproval.title;
+          const apprDesc = document.createElement('div');
+          apprDesc.className = 'ember-meta';
+          apprDesc.textContent = r.pendingApproval.detail || '';
+          apprBox.append(apprTitle, apprDesc);
+          if (r.pendingApproval.diffPreview) {
+            apprBox.appendChild(renderDiffElement(r.pendingApproval.diffPreview));
+          }
+          if (r.pendingApproval.command) {
+            const cmd = document.createElement('div');
+            cmd.className = 'ember-diff';
+            cmd.textContent = '$ ' + r.pendingApproval.command;
+            apprBox.appendChild(cmd);
+          }
+          const apprBtns = document.createElement('div');
+          apprBtns.className = 'ember-row-tight';
+          const okBtn = document.createElement('button');
+          okBtn.className = 'ember-btn ember-btn-ok ember-btn-sm';
+          okBtn.textContent = 'Accept & Apply';
+          okBtn.addEventListener('click', () => vscode.postMessage({ type: 'approveRun', runId: r.id, approved: true }));
+          const noBtn = document.createElement('button');
+          noBtn.className = 'ember-btn ember-btn-danger ember-btn-sm';
+          noBtn.textContent = 'Reject';
+          noBtn.addEventListener('click', () => vscode.postMessage({ type: 'approveRun', runId: r.id, approved: false }));
+          apprBtns.append(okBtn, noBtn);
+          apprBox.appendChild(apprBtns);
+          card.appendChild(apprBox);
+        }
+
+        const ctrlRow = document.createElement('div');
+        ctrlRow.className = 'ember-row';
+
+        const btns = document.createElement('div');
+        btns.className = 'ember-row-tight';
+        if (r.status === 'running') {
+          const b = document.createElement('button');
+          b.className = 'ember-btn ember-btn-sec ember-btn-sm';
+          b.textContent = 'Pause';
+          b.addEventListener('click', () => vscode.postMessage({ type: 'pauseRun', runId: r.id }));
+          btns.appendChild(b);
+        }
+        if (r.status === 'paused') {
+          const b = document.createElement('button');
+          b.className = 'ember-btn ember-btn-sm';
+          b.textContent = 'Resume';
+          b.addEventListener('click', () => vscode.postMessage({ type: 'resumeRun', runId: r.id }));
+          btns.appendChild(b);
+        }
+        if (isActive || r.status === 'paused') {
+          const b = document.createElement('button');
+          b.className = 'ember-btn ember-btn-danger ember-btn-sm';
+          b.textContent = 'Stop';
+          b.addEventListener('click', () => vscode.postMessage({ type: 'stopRun', runId: r.id }));
+          btns.appendChild(b);
+        } else {
+          const rBtn = document.createElement('button');
+          rBtn.className = 'ember-btn ember-btn-sec ember-btn-sm';
+          rBtn.textContent = 'Retry';
+          rBtn.addEventListener('click', () => vscode.postMessage({ type: 'retryRun', runId: r.id }));
+          btns.appendChild(rBtn);
+          if (r.checkpointCreated) {
+            const rbBtn = document.createElement('button');
+            rbBtn.className = 'ember-btn ember-btn-danger ember-btn-sm';
+            rbBtn.textContent = 'Rollback';
+            rbBtn.addEventListener('click', () => vscode.postMessage({ type: 'rollbackRun', runId: r.id }));
+            btns.appendChild(rbBtn);
+          }
+        }
+
+        const artChips = document.createElement('div');
+        artChips.className = 'ember-row-tight';
+        for (const a of (r.artifacts || []).slice(0, 4)) {
+          const name = (a && a.name) || (typeof a === 'string' ? a.split(/[\\\\/]/).pop() : 'artifact');
+          const filePath = (a && a.path) || a;
+          const chip = document.createElement('button');
+          chip.className = 'artifact-chip';
+          chip.textContent = name;
+          chip.addEventListener('click', () => vscode.postMessage({ type: 'openArtifact', filePath }));
+          artChips.appendChild(chip);
+        }
+
+        ctrlRow.append(btns, artChips);
+        card.appendChild(ctrlRow);
+        el.runDeck.appendChild(card);
+      }
+    }
 
     function parseSegments(content) {
       const segments = [];
@@ -874,29 +1210,71 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
       return segments;
     }
 
+    function triggerStarter(mode, text) {
+      state.studioMode = mode;
+      vscode.postMessage({ type: 'setStudioMode', mode });
+      vscode.postMessage({ type: 'send', text, context: state.context, mode });
+    }
+
     function renderMessages() {
       el.messages.innerHTML = '';
       if (!state.hasKey) {
         const card = document.createElement('div');
-        card.className = 'empty-card';
-        const h = document.createElement('strong');
-        h.textContent = 'Connect Free Groq API Key';
-        const p = document.createElement('p');
-        p.textContent = 'Your key is stored securely in VS Code SecretStorage and never written to settings or logs.';
-        const btn = document.createElement('button');
-        btn.className = 'btn';
-        btn.textContent = 'Set Groq API Key';
-        btn.onclick = () => vscode.postMessage({ type: 'setKey' });
-        card.append(h, p, btn);
+        card.className = 'hero-card';
+        const title = document.createElement('div');
+        title.className = 'hero-title';
+        title.textContent = 'Connect Your AI Provider';
+        const desc = document.createElement('div');
+        desc.className = 'ember-meta';
+        desc.textContent = 'Add a Groq, OpenRouter, or Custom OpenAI-compatible API key in SecretStorage to unlock Agent Studio, autonomous coding runs, and inline completions.';
+        const row = document.createElement('div');
+        row.className = 'ember-row-tight';
+        const keyBtn = document.createElement('button');
+        keyBtn.className = 'ember-btn';
+        keyBtn.textContent = 'Set API Key';
+        keyBtn.addEventListener('click', () => vscode.postMessage({ type: 'setKey' }));
+        const cfgBtn = document.createElement('button');
+        cfgBtn.className = 'ember-btn ember-btn-sec';
+        cfgBtn.textContent = 'Open AI Settings';
+        cfgBtn.addEventListener('click', () => vscode.postMessage({ type: 'openSettings' }));
+        row.append(keyBtn, cfgBtn);
+        card.append(title, desc, row);
         el.messages.appendChild(card);
         return;
       }
 
-      if (state.messages.length === 0 && !state.sending) {
-        const p = document.createElement('p');
-        p.style.color = 'var(--vscode-descriptionForeground)';
-        p.textContent = 'Ask Ember AI to explain code, find bugs, or write snippets.';
-        el.messages.appendChild(p);
+      if (state.messages.length === 0 && !state.sending && (!state.agentRuns || state.agentRuns.length === 0)) {
+        const card = document.createElement('div');
+        card.className = 'hero-card';
+        const title = document.createElement('div');
+        title.className = 'hero-title';
+        title.textContent = 'Ember Agent Studio';
+        const desc = document.createElement('div');
+        desc.className = 'ember-meta';
+        desc.textContent = 'Plan architecture, execute multi-step edits with checkpoint rollback & diff approvals, or ask grounded questions about your workspace.';
+
+        const grid = document.createElement('div');
+        grid.className = 'starter-grid';
+        const starters = [
+          { title: 'Plan Feature', sub: 'Read-only plan.md & tasks.md', mode: 'plan', prompt: 'Inspect the current workspace and produce an implementation plan.' },
+          { title: 'Explain File', sub: 'Summarize flow & edge cases', mode: 'ask', prompt: 'Explain the active file cleanly and highlight any subtle bugs or risks.' },
+          { title: 'Review Code', sub: 'Read-only reviewer agent', mode: 'ask', prompt: '/review' },
+          { title: 'Security Check', sub: 'Audit rules, caps & policy', mode: 'ask', prompt: '/verify' },
+        ];
+        for (const s of starters) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'starter-pill';
+          const st = document.createElement('strong');
+          st.textContent = s.title;
+          const sp = document.createElement('span');
+          sp.textContent = s.sub;
+          b.append(st, sp);
+          b.addEventListener('click', () => triggerStarter(s.mode, s.prompt));
+          grid.appendChild(b);
+        }
+        card.append(title, desc, grid);
+        el.messages.appendChild(card);
         return;
       }
 
@@ -907,7 +1285,7 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
         const meta = document.createElement('div');
         meta.className = 'msg-meta';
         const who = document.createElement('strong');
-        who.textContent = msg.role === 'user' ? 'You' : 'Ember AI';
+        who.textContent = msg.role === 'user' ? 'You' : 'Ember Agent';
         meta.appendChild(who);
 
         if (msg.role === 'assistant' && msg.model) {
@@ -949,12 +1327,12 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
               const copyBtn = document.createElement('button');
               copyBtn.type = 'button';
               copyBtn.textContent = 'Copy';
-              copyBtn.onclick = () => vscode.postMessage({ type: 'copyCode', code: seg.code });
+              copyBtn.addEventListener('click', () => vscode.postMessage({ type: 'copyCode', code: seg.code }));
 
               const insertBtn = document.createElement('button');
               insertBtn.type = 'button';
-              insertBtn.textContent = 'Insert at cursor';
-              insertBtn.onclick = () => vscode.postMessage({ type: 'insertCode', code: seg.code });
+              insertBtn.textContent = 'Insert';
+              insertBtn.addEventListener('click', () => vscode.postMessage({ type: 'insertCode', code: seg.code }));
 
               actions.append(copyBtn, insertBtn);
               hdr.append(langSpan, actions);
@@ -976,20 +1354,26 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
 
       if (state.sending) {
         const thinking = document.createElement('div');
-        thinking.className = 'msg msg-assistant';
-        thinking.textContent = 'Thinking...';
+        thinking.className = 'msg msg-assistant ember-row-tight';
+        const p = document.createElement('span');
+        p.className = 'ember-pulse';
+        const t = document.createElement('span');
+        t.className = 'ember-meta';
+        t.textContent = 'Ember Agent is reasoning...';
+        thinking.append(p, t);
         el.messages.appendChild(thinking);
       }
-      el.messages.scrollTop = el.messages.scrollHeight;
+      el.stream.scrollTop = el.stream.scrollHeight;
     }
 
     function render() {
+      el.providerPill.textContent = state.selectedProvider || 'groq';
       el.providerPicker.value = state.selectedProvider || 'groq';
       const currentVal = state.selectedModel || 'auto';
       el.modelPicker.innerHTML = '';
       const autoOpt = document.createElement('option');
       autoOpt.value = 'auto';
-      autoOpt.textContent = 'Auto (quota-aware)';
+      autoOpt.textContent = 'Auto (quota)';
       el.modelPicker.appendChild(autoOpt);
       for (const m of state.models) {
         const opt = document.createElement('option');
@@ -1001,10 +1385,20 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
       el.modelPicker.disabled = !state.hasKey;
       el.refreshModelsBtn.disabled = !state.hasKey || state.sending;
 
+      el.modeAgent.classList.toggle('active', state.studioMode === 'agent');
+      el.modePlan.classList.toggle('active', state.studioMode === 'plan');
+      el.modeAsk.classList.toggle('active', state.studioMode === 'ask');
+
+      el.promptInput.placeholder = state.studioMode === 'agent'
+        ? 'Give Ember Agent a goal (edits require diff approval)...'
+        : state.studioMode === 'plan'
+          ? 'Describe a task to plan (read-only plan.md & tasks.md)...'
+          : 'Ask Ember AI or run /goal, /plan, /review, /verify...';
+      el.sendBtn.textContent = state.studioMode === 'ask' ? 'Send' : state.studioMode === 'plan' ? 'Plan' : 'Run Agent';
+
       if (state.quota) {
-        const chatUsed = state.quota.features.chat || 0;
-        const chatCap = state.quota.featureCaps.chat || 1800;
-        el.quotaText.textContent = 'Quota: ' + state.quota.remainingDaily + '/' + state.quota.globalBudget + ' left (Chat ' + chatUsed + '/' + chatCap + ')';
+        const used = state.quota.totalRequests || 0;
+        el.quotaText.textContent = 'Budget: ' + state.quota.remainingDaily + '/' + state.quota.globalBudget + ' left · Chat ' + state.quota.features.chat + ' · Agent ' + state.quota.features.agent + ' (used ' + used + ')';
       }
 
       const quotaExhausted = Boolean(state.quota && (state.quota.remainingDaily <= 0 || state.quota.features.chat >= state.quota.featureCaps.chat));
@@ -1027,10 +1421,11 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
       el.chipDiagnostics.classList.toggle('active', state.context.diagnostics);
 
       el.promptInput.disabled = !state.hasKey || quotaExhausted || state.sending;
-      el.sendBtn.style.display = state.sending ? 'none' : 'inline-block';
+      el.sendBtn.style.display = state.sending ? 'none' : 'inline-flex';
       el.sendBtn.disabled = !state.hasKey || quotaExhausted;
-      el.stopBtn.style.display = state.sending ? 'inline-block' : 'none';
+      el.stopBtn.style.display = state.sending ? 'inline-flex' : 'none';
 
+      renderRunDeck();
       renderMessages();
     }
 
@@ -1038,23 +1433,30 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
       const text = el.promptInput.value.trim();
       if (!text || state.sending || (!state.hasKey && !text.startsWith('/'))) return;
       el.promptInput.value = '';
-      vscode.postMessage({ type: 'send', text, context: state.context });
+      vscode.postMessage({ type: 'send', text, context: state.context, mode: state.studioMode });
     }
 
-    el.providerPicker.addEventListener('change', () => {
-      vscode.postMessage({ type: 'selectProvider', provider: el.providerPicker.value });
-    });
-    el.modelPicker.addEventListener('change', () => {
-      vscode.postMessage({ type: 'selectModel', model: el.modelPicker.value });
-    });
+    el.providerPicker.addEventListener('change', () => vscode.postMessage({ type: 'selectProvider', provider: el.providerPicker.value }));
+    el.modelPicker.addEventListener('change', () => vscode.postMessage({ type: 'selectModel', model: el.modelPicker.value }));
     el.refreshModelsBtn.addEventListener('click', () => vscode.postMessage({ type: 'refreshModels' }));
     el.setKeyBtn.addEventListener('click', () => vscode.postMessage({ type: 'setKey' }));
     el.openAgentsBtn.addEventListener('click', () => vscode.postMessage({ type: 'openAgents' }));
+    el.openSkillsBtn.addEventListener('click', () => vscode.postMessage({ type: 'openSkills' }));
+    el.openArtifactsBtn.addEventListener('click', () => vscode.postMessage({ type: 'openArtifacts' }));
+    el.openSecurityBtn.addEventListener('click', () => vscode.postMessage({ type: 'openSecurity' }));
     el.openSettingsBtn.addEventListener('click', () => vscode.postMessage({ type: 'openSettings' }));
     el.clearChatBtn.addEventListener('click', () => vscode.postMessage({ type: 'clearChat' }));
     el.localResetBtn.addEventListener('click', () => vscode.postMessage({ type: 'resetLocalQuota' }));
     el.sendBtn.addEventListener('click', sendPrompt);
     el.stopBtn.addEventListener('click', () => vscode.postMessage({ type: 'stop' }));
+
+    for (const btn of [el.modeAgent, el.modePlan, el.modeAsk]) {
+      btn.addEventListener('click', () => {
+        state.studioMode = btn.dataset.mode;
+        vscode.postMessage({ type: 'setStudioMode', mode: state.studioMode });
+        render();
+      });
+    }
 
     el.chipFile.addEventListener('click', () => { state.context.activeFile = !state.context.activeFile; render(); });
     el.chipSelection.addEventListener('click', () => { state.context.selection = !state.context.selection; render(); });
@@ -1076,8 +1478,12 @@ export class EmberChatViewProvider implements vscode.WebviewViewProvider {
         state.selectedProvider = msg.selectedProvider || 'groq';
         state.quota = msg.quota;
         state.messages = msg.messages || [];
+        state.agentRuns = msg.agentRuns || [];
+        state.agentCaps = msg.agentCaps || null;
+        state.workspaceOpen = Boolean(msg.workspaceOpen);
         state.sending = Boolean(msg.sending);
         state.error = msg.error || null;
+        if (msg.studioMode) state.studioMode = msg.studioMode;
         state.contextPreview = msg.contextPreview || null;
         render();
       }
